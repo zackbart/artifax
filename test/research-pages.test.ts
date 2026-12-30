@@ -202,6 +202,12 @@ test("a query for people outside never gives them a rounded number", async () =>
   expect((await ask(outside, "exact")).rows).toEqual([{ id: "100000000000000001" }]);
 });
 
+test("a page hears that a number is infinite, instead of getting nothing", async () => {
+  const id = await start();
+  const answer = await ask(await contentUrl(id), "SELECT 1e308 * 1e308 AS product");
+  expect(answer).toMatchObject({ status: 400, text: expect.stringContaining("CAST(product AS TEXT)") });
+});
+
 test("without public.json, or with a broken one, people outside get the page and no data", async () => {
   for (const files of [{}, { "public.json": '{"queries":{"by town":"SELECT 1"},"files":["report.txt"]}' }]) {
     const outside = await makePublic(await start(files));

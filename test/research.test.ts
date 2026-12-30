@@ -234,10 +234,39 @@ test("people see a whole number of any size exactly", async () => {
   );
   const page = await (await api(`${id}/research/page?table=seen&from=0`)).json();
   const rows = [numbers[0], -9007199254740991, 7, numbers[3], numbers[4]].map((number) => [number, "x", 1e17]);
-  expect(page).toEqual({ columns: ['the "id"', "c0", "real"], rows, hasMore: false });
+  expect(page).toMatchObject({ columns: ['the "id"', "c0", "real"], rows, hasMore: false });
   for (const [at, row] of rows.entries()) {
-    expect(await (await api(`${id}/research/row?table=seen&at=${at}`)).json()).toEqual(row);
+    expect(await rowAt(id, "seen", at)).toEqual(row);
   }
+});
+
+test("infinity is never passed off as empty", async () => {
+  const id = await start();
+  await change(id, "CREATE TABLE sums (product REAL)", "INSERT INTO sums VALUES (1e308 * 10), (-9e999), (NULL)");
+  expect(await refusedQuery(id, "SELECT product FROM sums")).toContain("CAST(product AS TEXT)");
+  const { rows } = await (await api(`${id}/research/page?table=sums&from=0`)).json<{ rows: unknown }>();
+  expect(rows).toEqual([["Inf"], ["-Inf"], [null]]);
+});
+
+test("a table's columns include the generated ones", async () => {
+  const id = await start();
+  await change(
+    id,
+    "CREATE TABLE ledger (k INTEGER, doubled INTEGER GENERATED ALWAYS AS (k * 2) STORED, tripled AS (k * 3))",
+    "CREATE VIRTUAL TABLE words USING fts5(body)",
+  );
+  const { research } = await alice.call<{ research: { tables: ReadonlyArray<{ columns: unknown }> } }>(
+    "read_artifact",
+    { id },
+  );
+  expect(research.tables.map(({ columns }) => columns)).toEqual([
+    [
+      { name: "k", type: "INTEGER" },
+      { name: "doubled", type: "INTEGER" },
+      { name: "tripled", type: "" },
+    ],
+    [{ name: "body", type: "" }],
+  ]);
 });
 
 test("a query stops at 1,000 rows or 1 MB, and says so", async () => {
@@ -275,6 +304,36 @@ test("rows can come from a stored file, so an agent needn't write them out", asy
     expect(said).toContain("Nothing was changed");
     expect(said).toContain(why);
   }
+});
+
+test("one change takes all its files as they were at one moment, or nothing", async () => {
+  const id = await start();
+  const paths = Array.from({ length: 5 }, (_, at) => `parts/${at}.txt`);
+  const store = (text: string) =>
+    alice.call("add_research_files", { id, files: paths.map((path) => ({ path, text })) });
+  await store("old");
+  await change(id, "CREATE TABLE parts (said TEXT)");
+  const load = { id, statements: paths.map((file) => ({ sql: "INSERT INTO parts VALUES (?)", params: [{ file }] })) };
+  let opened = 0;
+  const reading = (onSecond: (key: string) => Promise<R2ObjectBody | null>) => {
+    opened = 0;
+    return appWith(env.RESEARCH, {
+      get: (async (key: string) => {
+        opened += 1;
+        return opened === 2 ? onSecond(key) : env.FILES.get(key);
+      }) as unknown as R2Bucket["get"],
+    }).alice;
+  };
+  const replacing = reading(async (key) => {
+    await store("new");
+    return env.FILES.get(key);
+  });
+  await replacing.call("change_research", load);
+  const kept = async () => (await query(id, "SELECT said, count(*) AS n FROM parts GROUP BY said")).rows;
+  expect(await kept()).toEqual([{ said: "old", n: 5 }]);
+  const said = await reading(async () => null).refusal("change_research", load);
+  expect(said).toContain("Nothing was changed. parts/1.txt was replaced or deleted");
+  expect(await kept()).toEqual([{ said: "old", n: 5 }]);
 });
 
 test("files go straight in at their paths, keep their type and never touch the page", async () => {
@@ -321,6 +380,7 @@ test("files written in one call all land or none do", async () => {
     { path: "b.txt", text: "new" },
   ];
   await alice.call("add_research_files", { id, files: [{ path: "a.txt", text: "old" }] });
+  await sweepLater();
   const before = await storedKeys();
   let puts = 0;
   const { alice: unlucky } = appWith(env.RESEARCH, {
@@ -392,20 +452,19 @@ test("a long text file reads in parts that join up, and anything else gets a lin
   const text = "é🌿a".repeat(20_000);
   await upload(id, "long.txt", text);
   let read = "";
-  let from: number | undefined = 0;
+  let from: string | undefined;
   let parts = 0;
-  while (from !== undefined) {
-    const part: { text: string; next?: number } = await alice.call("read_research_file", {
+  while (parts === 0 || from !== undefined) {
+    const part: { text: string; next?: string } = await alice.call("read_research_file", {
       id,
       path: "long.txt",
-      from,
+      ...(from !== undefined && { from }),
     });
     read += part.text;
     from = part.next;
     parts += 1;
   }
   expect([read === text, parts]).toEqual([true, 2]);
-  expect(await alice.refusal("read_research_file", { id, path: "long.txt", from: 9e6 })).toContain("no more of it");
   const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
   await upload(id, "photos/a b.png", bytes);
   const picture = await alice.call<{ text?: string; link: string }>("read_research_file", {
@@ -420,6 +479,22 @@ test("a long text file reads in parts that join up, and anything else gets a lin
   await upload(id, "empty.txt", "");
   expect(await alice.call("read_research_file", { id, path: "empty.txt" })).toMatchObject({ text: "", size: 0 });
   expect(await alice.refusal("read_research_file", { id, path: "gone" })).toContain("There is no gone");
+});
+
+test("the parts of a long file are always of one version, down to the last character", async () => {
+  const id = await start();
+  const long = `\uFEFF${"x".repeat(99_997)}`;
+  await upload(id, "long.txt", `${long}\uFEFFend`);
+  const read = (from?: unknown) =>
+    alice.call<{ text: string; next?: unknown }>("read_research_file", { id, path: "long.txt", from });
+  const first = await read();
+  const rest = await read(first.next);
+  expect(first.text + rest.text === `${long.slice(1)}\uFEFFend`).toBe(true);
+  expect(rest.next).toBeUndefined();
+  await upload(id, "long.txt", "y".repeat(100_003));
+  const refusal = (from: unknown) => alice.refusal("read_research_file", { id, path: "long.txt", from });
+  expect(await refusal(first.next)).toContain("Read it again without from");
+  expect(await refusal("100000")).toContain("Read it again without from");
 });
 
 test("stored files can't run script, and only safe ones open in place", async () => {
@@ -543,7 +618,7 @@ test("an upload that outlived its place leaves nothing behind, whenever the clea
 
   const finish = await slowly("late.txt");
   await sweepLater();
-  expect(await finish()).toBe(404);
+  expect(await finish()).toBe(400);
   await sweepLater();
   expect(await storedKeys()).toEqual(before);
 
@@ -556,7 +631,7 @@ test("an upload that outlived its place leaves nothing behind, whenever the clea
     },
   };
   await sweepLater(appWith(env.RESEARCH, files).app);
-  expect(said).toEqual([404]);
+  expect(said).toEqual([400]);
   await sweepLater();
   expect(await storedKeys()).toEqual(before);
 
@@ -572,6 +647,25 @@ test("an upload that outlived its place leaves nothing behind, whenever the clea
   await sweepLater();
   expect(await storedKeys()).toEqual(before);
   expect(await uploading()).toBe(0);
+});
+
+test("files that took too long to arrive are refused as late, not as missing research", async () => {
+  const id = await start();
+  const files = ["a.txt", "b.txt"].map((path) => ({ path, text: "new" }));
+  await alice.call("add_research_files", { id, files: [{ path: "a.txt", text: "old" }] });
+  const { alice: slow } = appWith(env.RESEARCH, {
+    put: (async (key: string, body: Uint8Array) => {
+      await sweepLater();
+      return env.FILES.put(key, body);
+    }) as R2Bucket["put"],
+  });
+  const said = await slow.refusal("add_research_files", { id, files });
+  expect(said).toContain("Nothing was stored");
+  expect(said).toContain("Send them again");
+  expect((await list(id)).files.map(({ path }) => path)).toEqual(["a.txt"]);
+  expect((await alice.call<{ added: ReadonlyArray<unknown> }>("add_research_files", { id, files })).added).toHaveLength(
+    2,
+  );
 });
 
 const uploading = () =>
@@ -742,10 +836,50 @@ test("people look through rows a page at a time and read a long value in full", 
   const [first, second] = [await page(0), await page(50)];
   expect([first.rows.length, first.hasMore, second.rows.length, second.hasMore]).toEqual([50, true, 10, false]);
   expect(first.rows[0]).toEqual([1, `${"x".repeat(200)}…`, "(2 bytes)"]);
-  expect(await (await api(`${id}/research/row?table=notes&at=59`)).json()).toEqual([60, "x".repeat(5000), "AP8="]);
+  expect(await rowAt(id, "notes", 59)).toEqual([60, "x".repeat(5000), "AP8="]);
   for (const table of ["nope", "notes; DROP TABLE notes", 'notes" WHERE 0 --']) {
     expect((await api(`${id}/research/page?table=${encodeURIComponent(table)}&from=0`)).status).toBe(400);
   }
+});
+
+interface Shown {
+  readonly rows: ReadonlyArray<ReadonlyArray<unknown>>;
+  readonly prints: ReadonlyArray<string>;
+}
+
+const shownAt = async (id: string, table: string, from = 0) =>
+  (await api(`${id}/research/page?table=${table}&from=${from}`)).json<Shown>();
+
+const wholeRow = async (id: string, table: string, at: number, print = "") =>
+  (await api(`${id}/research/row?${new URLSearchParams({ table, at: String(at), print })}`)).json();
+
+const rowAt = async (id: string, table: string, at: number) =>
+  wholeRow(id, table, at, (await shownAt(id, table, at)).prints[0]);
+
+test("opening a row gives the one that was on screen, or nothing", async () => {
+  const id = await start();
+  const long = "x".repeat(300);
+  await change(
+    id,
+    "CREATE TABLE fruit (id INTEGER PRIMARY KEY, name TEXT)",
+    `INSERT INTO fruit VALUES (1, 'Apple'), (2, 'Pear'), (3, '${long}one')`,
+    "CREATE VIEW mixed AS SELECT name FROM fruit ORDER BY random()",
+  );
+  const { prints } = await shownAt(id, "fruit");
+  expect(await wholeRow(id, "fruit", 1, prints[1])).toEqual([2, "Pear"]);
+  await change(id, `UPDATE fruit SET name = '${long}two' WHERE id = 3`);
+  expect(await wholeRow(id, "fruit", 2, prints[2])).toBeNull();
+  await change(id, "DELETE FROM fruit WHERE id = 1", "INSERT INTO fruit VALUES (4, 'Lime')");
+  expect(await wholeRow(id, "fruit", 1, prints[1])).toBeNull();
+  expect(await wholeRow(id, "fruit", 9, prints[1])).toBeNull();
+  await change(id, "ALTER TABLE fruit RENAME COLUMN name TO kind", "DROP VIEW mixed");
+  await change(id, "CREATE VIEW mixed AS SELECT kind FROM fruit ORDER BY random()");
+  expect(await wholeRow(id, "fruit", 0, prints[1])).toBeNull();
+
+  const seen = await shownAt(id, "mixed");
+  const at = seen.rows.findIndex(([name]) => name === "Lime");
+  const answers = await Promise.all(Array.from({ length: 20 }, () => wholeRow(id, "mixed", at, seen.prints[at])));
+  expect(new Set(answers.map((row) => JSON.stringify(row)))).toEqual(new Set(['["Lime"]', "null"]));
 });
 
 test("search finds research by its page and title, never by its rows", async () => {

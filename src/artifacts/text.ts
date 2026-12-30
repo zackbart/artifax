@@ -16,13 +16,18 @@ export const textsIn = (files: ReadonlyMap<string, Uint8Array>): ReadonlyMap<str
 const LONGEST_LETTER = 4;
 const isInsideLetter = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80;
 
-export const textPart = (bytes: Uint8Array, isLast: boolean) => {
+interface Place {
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+}
+
+export const textPart = (bytes: Uint8Array, { isFirst, isLast }: Place) => {
   let start = 0;
   while (start < LONGEST_LETTER && isInsideLetter(bytes[start])) start += 1;
   for (let cut = 0; cut < (isLast ? 1 : LONGEST_LETTER); cut += 1) {
     const used = bytes.length - cut;
     const read = textIn(bytes.subarray(start, used));
-    if (read !== undefined) return { text: read.text, used };
+    if (read !== undefined) return { text: isFirst ? read.text : read.mark + read.text, used };
   }
   return undefined;
 };

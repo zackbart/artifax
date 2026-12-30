@@ -1,12 +1,13 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
-import { FileNotFound, StorageFailure } from "../artifacts/model.ts";
-import type { Folder, StoredFile } from "./model.ts";
+import { ArtifactNotFound, FileNotFound, type StorageFailure } from "../artifacts/model.ts";
+import { type Folder, ResearchRefused, type StoredFile } from "./model.ts";
 import { isNamedBy } from "./path.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 const UPLOADS_AT_ONCE = 6;
 const FILES_ON_A_PAGE = 100;
+const TOO_LATE = "Nothing was stored. It took more than an hour to arrive, so it was let go. Send them again.";
 
 type Bucket = Pick<R2Bucket, "get" | "put">;
 
@@ -23,11 +24,14 @@ interface Wanted {
   readonly after?: string | undefined;
 }
 
-export interface OpenedFile extends StoredFile {
-  readonly object: R2ObjectBody;
+export interface FoundFile extends StoredFile {
+  readonly key: string;
 }
 
-type Range = (size: number) => { readonly offset: number; readonly length: number } | undefined;
+interface Range {
+  readonly offset: number;
+  readonly length: number;
+}
 
 interface Deleted {
   readonly deleted: number;
@@ -40,10 +44,15 @@ export class ResearchFiles extends Context.Service<
     add(
       id: string,
       files: ReadonlyArray<NewFile>,
-    ): Effect.Effect<ReadonlyArray<StoredFile>, FileNotFound | StorageFailure>;
+    ): Effect.Effect<ReadonlyArray<StoredFile>, ArtifactNotFound | ResearchRefused | StorageFailure>;
     list(id: string, wanted: Wanted): Effect.Effect<Folder, StorageFailure>;
     count(id: string, path?: string): Effect.Effect<number, StorageFailure>;
-    open(id: string, path: string, range?: Range): Effect.Effect<OpenedFile, FileNotFound | StorageFailure>;
+    find(
+      id: string,
+      paths: ReadonlyArray<string>,
+    ): Effect.Effect<ReadonlyMap<string, FoundFile>, FileNotFound | StorageFailure>;
+    findOne(id: string, path: string): Effect.Effect<FoundFile, FileNotFound | StorageFailure>;
+    open(file: FoundFile, range?: Range): Effect.Effect<R2ObjectBody, ResearchRefused | StorageFailure>;
     remove(id: string, paths: ReadonlyArray<string>): Effect.Effect<Deleted, StorageFailure>;
   }
 >()("artifax/research/ResearchFiles") {
@@ -79,8 +88,9 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
 
   const land = Effect.fnUntraced(function* (id: string, uploads: string) {
     const now = yield* Clock.currentTimeMillis;
-    const [, landed] = yield* attempt(() =>
+    const [artifact, , landed] = yield* attempt(() =>
       db.batch([
+        db.prepare("SELECT id FROM artifacts WHERE id = ?").bind(id),
         db
           .prepare(
             `UPDATE blobs SET expires_at = ?
@@ -108,12 +118,12 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
           .bind(uploads),
       ]),
     );
-    return landed?.results.length;
+    if (artifact?.results.length !== 1) return yield* new ArtifactNotFound({ id });
+    if (landed?.results.length === 0) return yield* new ResearchRefused({ message: TOO_LATE });
   });
 
   const add = Effect.fn("ResearchFiles.add")(function* (id: string, files: ReadonlyArray<NewFile>) {
-    const [first] = files;
-    if (first === undefined) return [];
+    if (files.length === 0) return [];
     const uploads = files.map((file) => ({ ...file, key: crypto.randomUUID() }));
     const recorded = JSON.stringify(uploads.map(({ key, path, type, size }) => ({ key, path, type, size })));
     const expires = (yield* Clock.currentTimeMillis) + UPLOAD_LIFETIME_MS;
@@ -130,14 +140,8 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
       concurrency: UPLOADS_AT_ONCE,
       discard: true,
     });
-    const landAll = land(id, recorded).pipe(
-      Effect.filterOrFail(
-        (landed) => landed === files.length,
-        () => new FileNotFound({ id, path: first.path }),
-      ),
-    );
     yield* store.pipe(
-      Effect.andThen(landAll),
+      Effect.andThen(land(id, recorded)),
       Effect.onError(() => Effect.ignore(keepFindable(recorded))),
     );
     return files.map(({ path, size, type }) => ({ path, size, type }));
@@ -188,23 +192,33 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
     return counted ?? 0;
   });
 
-  const open = Effect.fn("ResearchFiles.open")(function* (id: string, path: string, range?: Range) {
-    const file = yield* attempt(() =>
+  const find = Effect.fn("ResearchFiles.find")(function* (id: string, paths: ReadonlyArray<string>) {
+    const { results } = yield* attempt(() =>
       db
         .prepare(
-          `SELECT blobs.key, blobs.size, research_files.type FROM research_files JOIN blobs ON blobs.key = blob_key
-           WHERE artifact_id = ? AND path = ?`,
+          `SELECT research_files.path, research_files.type, blobs.key, blobs.size
+           FROM research_files JOIN blobs ON blobs.key = blob_key
+           WHERE artifact_id = ? AND research_files.path IN (SELECT value FROM json_each(?))`,
         )
-        .bind(id, path)
-        .first<{ key: string; size: number; type: string }>(),
+        .bind(id, JSON.stringify(paths))
+        .all<{ path: string; type: string; key: string; size: number }>(),
     );
-    if (file === null) return yield* new FileNotFound({ id, path });
-    const part = range?.(file.size);
-    const object = yield* attempt(() => bucket.get(file.key, part === undefined ? {} : { range: part }));
-    if (object === null) {
-      return yield* new StorageFailure({ cause: new Error(`The stored bytes for ${id}/${path} are missing`) });
-    }
-    return { path, size: file.size, type: file.type, object };
+    const found = new Map(results.map((file) => [file.path, file]));
+    const missing = paths.find((path) => !found.has(path));
+    return missing === undefined ? found : yield* new FileNotFound({ id, path: missing });
+  });
+
+  const findOne = Effect.fnUntraced(function* (id: string, path: string) {
+    return (yield* find(id, [path])).get(path) ?? (yield* new FileNotFound({ id, path }));
+  });
+
+  const open = Effect.fn("ResearchFiles.open")(function* ({ key, path }: FoundFile, range?: Range) {
+    const object = yield* attempt(() => bucket.get(key, range === undefined ? {} : { range }));
+    if (object !== null) return object;
+    yield* Effect.logWarning(`The stored bytes ${key} for ${path} are missing`);
+    return yield* new ResearchRefused({
+      message: `${path} was replaced or deleted while it was being read. Try again.`,
+    });
   });
 
   const remove = Effect.fn("ResearchFiles.remove")(function* (id: string, paths: ReadonlyArray<string>) {
@@ -228,5 +242,5 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
     };
   });
 
-  return ResearchFiles.of({ add, list, count, open, remove });
+  return ResearchFiles.of({ add, list, count, find, findOne, open, remove });
 };

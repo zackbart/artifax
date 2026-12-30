@@ -74,11 +74,13 @@ const Asked = Schema.fromJsonString(
 export const researchPages = (research: Research["Service"], files: ResearchFiles["Service"]) => {
   const serveFile = Effect.fnUntraced(function* (request: Request, id: string, path: string, show: Show) {
     const range = rangeIn(request.headers.get("range"));
-    const { object, size, type } = yield* files.open(id, path, range);
+    const file = yield* files.findOne(id, path);
+    const { size, type } = file;
+    const part = range(size);
+    const object = yield* files.open(file, part);
     const asText = show === "as-text" && READS_AS_TEXT.test(baseOf(type));
     const opens = show !== "as-download" && (asText || OPENS_IN_PLACE.test(baseOf(type)));
     const name = encodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
-    const part = range(size);
     const headers = new Headers({
       ...FOR_PAGES,
       "accept-ranges": "bytes",

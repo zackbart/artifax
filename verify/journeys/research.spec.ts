@@ -233,6 +233,28 @@ test("rows keep their own numbers while the next page loads, and Next only count
   await expect(name).not.toHaveText(firstName!);
 });
 
+test("a row that moved while someone was looking is never mixed up with another", async ({ page, agent, proof }) => {
+  const { id } = await agent.create("Fruit", { "research.json": "{}" });
+  const change = (...statements: ReadonlyArray<string>) =>
+    agent.call("change_research", { id, statements: statements.map((sql) => ({ sql })) });
+  await change(
+    "CREATE TABLE fruit (id INTEGER PRIMARY KEY, name TEXT)",
+    "INSERT INTO fruit VALUES (1, 'Apple'), (2, 'Pear'), (3, 'Banana')",
+  );
+  await page.goto(`/a/${id}`);
+  const rows = data(page).locator("tbody tr");
+  await expect(rows).toHaveText(["11Apple", "22Pear", "33Banana"]);
+  await change("DELETE FROM fruit WHERE id = 1", "INSERT INTO fruit VALUES (4, 'Lime')");
+  await data(page).getByRole("button", { name: "Row 2", exact: true }).click();
+  const row = page.getByRole("complementary", { name: "Row 2" });
+  await expect(row.getByRole("alert")).toContainText("This table changed");
+  await expect(row).not.toContainText("Banana");
+  await expect(rows).toHaveText(["12Pear", "23Banana", "34Lime"]);
+  await proof("table-changed");
+  await data(page).getByRole("button", { name: "Row 1", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Row 1" })).toContainText("Pear");
+});
+
 test("nothing is shared before a person has seen what people get", async ({ page, agent, appErrors, proof }) => {
   const id = await load(page, agent, "Roofers to share");
   await addSite(agent, id);

@@ -25,6 +25,7 @@ export type Table = typeof Table.Type;
 export const Page = Schema.Struct({
   columns: Schema.Array(Schema.String),
   rows: Schema.Array(Schema.Array(Value)),
+  prints: Schema.Array(Schema.String),
   hasMore: Schema.Boolean,
 });
 export type Page = typeof Page.Type;

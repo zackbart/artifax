@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Table, Value } from "../research/model.ts";
 import { getResearchPage, getResearchRow } from "./api.ts";
@@ -7,6 +7,12 @@ import { RowButton } from "./ui/row-button.tsx";
 
 const ON_A_PAGE = 50;
 const count = new Intl.NumberFormat("en");
+
+interface OpenRow {
+  readonly at: number;
+  readonly print: string;
+  readonly columns: ReadonlyArray<string>;
+}
 
 interface TableProps {
   readonly id: string;
@@ -19,7 +25,7 @@ function Cell({ value }: { readonly value: typeof Value.Type }) {
 
 export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   const [from, setFrom] = useState(0);
-  const [open, setOpen] = useState<number>();
+  const [open, setOpen] = useState<OpenRow>();
   const page = useQuery({
     queryKey: ["research", id, "page", name, rows, from],
     queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
@@ -33,7 +39,7 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   if (page.data === undefined) {
     return <div className="sheet">{page.isError && <p className="notice">This table didn't load.</p>}</div>;
   }
-  const { columns, rows: shown, hasMore, first } = page.data;
+  const { columns, rows: shown, prints, hasMore, first } = page.data;
   const isLoading = page.isPlaceholderData;
   return (
     <section className="sheet" aria-label={name} aria-busy={isLoading}>
@@ -52,10 +58,12 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
           <tbody>
             {shown.map((values, index) => {
               const at = first + index;
+              const print = prints[index] ?? "";
+              const isOpen = open?.at === at && open.print === print;
               return (
-                <tr key={at} data-open={open === at}>
+                <tr key={at} data-open={isOpen}>
                   <th scope="row">
-                    <RowButton label={`Row ${at + 1}`} isOpen={open === at} onClick={() => setOpen(at)}>
+                    <RowButton label={`Row ${at + 1}`} isOpen={isOpen} onClick={() => setOpen({ at, print, columns })}>
                       {count.format(at + 1)}
                     </RowButton>
                   </th>
@@ -84,25 +92,26 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
           </Button>
         </footer>
       )}
-      {open !== undefined && (
-        <WholeRow id={id} table={name} at={open} columns={columns} onClose={() => setOpen(undefined)} />
-      )}
+      {open !== undefined && <WholeRow id={id} table={name} {...open} onClose={() => setOpen(undefined)} />}
     </section>
   );
 }
 
-interface WholeRowProps {
+interface WholeRowProps extends OpenRow {
   readonly id: string;
   readonly table: string;
-  readonly at: number;
-  readonly columns: ReadonlyArray<string>;
   readonly onClose: () => void;
 }
 
-function WholeRow({ id, table, at, columns, onClose }: WholeRowProps) {
+function WholeRow({ id, table, at, print, columns, onClose }: WholeRowProps) {
+  const client = useQueryClient();
   const row = useQuery({
-    queryKey: ["research", id, "row", table, at],
-    queryFn: ({ signal }) => getResearchRow(id, table, at, signal),
+    queryKey: ["research", id, "row", table, at, print],
+    queryFn: async ({ signal }) => {
+      const values = await getResearchRow(id, { table, at, print }, signal);
+      if (values === null) void client.invalidateQueries({ queryKey: ["research", id, "page"] });
+      return values;
+    },
   });
   return (
     <aside className="panel whole-row" aria-label={`Row ${at + 1}`}>
@@ -112,14 +121,15 @@ function WholeRow({ id, table, at, columns, onClose }: WholeRowProps) {
           Close
         </Button>
       </header>
-      {row.isError && <p role="alert">This row didn't load. It may be gone.</p>}
+      {row.isError && <p role="alert">This row didn't load.</p>}
+      {row.data === null && <p role="alert">This table changed. The rows are up to date now, so choose one again.</p>}
       <dl>
-        {row.data !== undefined &&
+        {row.data != null &&
           columns.map((column, position) => (
             <div key={column}>
               <dt>{column}</dt>
               <dd>
-                <Cell value={row.data[position] ?? null} />
+                <Cell value={row.data?.[position] ?? null} />
               </dd>
             </div>
           ))}

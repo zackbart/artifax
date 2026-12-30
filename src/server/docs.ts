@@ -11,6 +11,11 @@ const UNTITLED = "Untitled";
 const PICTURE = /^(.*)\.(avif|gif|jpe?g|png|svg|webp)$/i;
 const LONGEST_NAME = 60;
 
+interface NewDoc {
+  readonly title?: string;
+  readonly id?: string | undefined;
+}
+
 export const docs = (store: ArtifactStore["Service"]) => {
   const rewrite = rewriteIn(store);
 
@@ -21,9 +26,11 @@ export const docs = (store: ArtifactStore["Service"]) => {
   });
 
   return {
-    start: Effect.fnUntraced(function* (by: string, title = UNTITLED) {
+    start: Effect.fnUntraced(function* (by: string, { title = UNTITLED, id }: NewDoc = {}) {
+      const [made] = id === undefined ? [] : yield* store.those([id]);
+      if (made !== undefined) return made;
       const { key } = yield* store.upload(new Uint8Array());
-      return yield* store.create({ title, files: [{ path: DOC_PATH, upload: key }], by });
+      return yield* store.create({ id, title, files: [{ path: DOC_PATH, upload: key }], by });
     }),
     save: Effect.fnUntraced(function* (id: string, was: string, now: string, by: string) {
       return yield* rewrite({

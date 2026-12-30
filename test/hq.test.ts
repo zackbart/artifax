@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { agentFor } from "../verify/agent.ts";
@@ -81,6 +82,35 @@ test("a doc started from the dashboard belongs to the caller and opens empty", a
   });
 });
 
+test("asking again with the same id gives the same doc, and never brings back a deleted one", async () => {
+  const id = "retry234retry234";
+  const body = JSON.stringify({ title: "Minutes", id });
+  const same = await Promise.all(Array.from({ length: 5 }, async () => (await start(body)).json()));
+  expect(new Set(same.map((each) => JSON.stringify(each))).size).toBe(1);
+  expect(same[0]).toMatchObject({ artifact: { id, title: "Minutes", createdBy: "bob@example.com" } });
+  expect((await items("?limit=100")).filter(({ title }) => title === "Minutes")).toHaveLength(1);
+
+  const files = [{ path: "doc.md", text: "Agreed." }];
+  await alice.call("update_artifact", { id, basedOn: 1, title: "Final minutes", files });
+  const [before] = await items(`?ids=${id}`);
+  const stored = (await env.FILES.list()).objects.length;
+  expect(await (await start(body)).json()).toEqual({ artifact: before });
+  expect((await env.FILES.list()).objects).toHaveLength(stored);
+  expect(await alice.call("read_artifact", { id, paths: ["doc.md"] })).toMatchObject({
+    save: 2,
+    title: "Final minutes",
+    files: [{ text: "Agreed." }],
+  });
+
+  await alice.call("delete_artifact", { id });
+  const refused = await start(body);
+  expect([refused.status, await refused.json()]).toEqual([
+    400,
+    { message: expect.stringContaining("That one was deleted") },
+  ]);
+  expect(await items(`?ids=${id}`)).toEqual([]);
+});
+
 test("a request that makes no sense is refused with a reason", async () => {
   const many = Array.from({ length: 101 }, (_, at) => `a${at}`).join(",");
   const refused = await Promise.all([
@@ -92,6 +122,8 @@ test("a request that makes no sense is refused with a reason", async () => {
     start("not json"),
     start("{}"),
     start('{"title":" "}'),
+    start('{"title":"Notes","id":"short"}'),
+    start('{"title":"Notes","id":"has/slash/has/s/"}'),
   ]);
   for (const response of refused) {
     expect(response.status).toBe(400);

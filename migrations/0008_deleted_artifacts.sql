@@ -1,0 +1,1 @@
+CREATE TABLE deleted_artifacts (id TEXT PRIMARY KEY) STRICT;

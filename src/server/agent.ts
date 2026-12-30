@@ -32,7 +32,7 @@ import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
 import { BIGGEST_FILE, MOST_FOUND } from "../limits.ts";
 import { Contents, Folder, ResearchRefused, Rows, StoredFile, Value } from "../research/model.ts";
-import { ResearchFiles } from "../research/store.ts";
+import { type FoundFile, ResearchFiles } from "../research/store.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
@@ -392,14 +392,14 @@ const ReadResearchFile = Tool.make("read_research_file", {
   parameters: Schema.Struct({
     id: Id,
     path: Path,
-    from: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
-      description: "Where to start, for the rest of a long file. Use next from the last answer.",
+    from: Schema.optionalKey(Schema.String).annotate({
+      description: "For the rest of a long file, exactly the next from the last answer",
     }),
   }),
   success: Schema.Struct({
     ...StoredFile.fields,
     text: Schema.optionalKey(Schema.String).annotate({ description: "Left out when it isn't text" }),
-    next: Schema.optionalKey(Schema.Int).annotate({ description: "There is more. Read again with this as from." }),
+    next: Schema.optionalKey(Schema.String).annotate({ description: "There is more. Read again with this as from." }),
     link: Schema.String,
   }),
   failure: Schema.Union([ArtifactNotFound, FileNotFound, ResearchRefused]),
@@ -480,6 +480,11 @@ const Tools = Toolkit.make(
   ReadResearchFile,
   DeleteResearchFiles,
 );
+
+const placeIn = ({ key, size }: FoundFile, from: string) => {
+  const [, at, version] = /^(\d{1,9})\.(.+)$/.exec(from) ?? [];
+  return version === key && Number(at) < size ? Number(at) : undefined;
+};
 
 const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
   thread: id,
@@ -751,33 +756,34 @@ const handlers = ({ appOrigin, browser, eraseDeleted }: AgentLayerOptions) =>
             );
             return { added, link: yield* content.researchUploadLink(id) };
           },
-          Effect.catchTags({ FileNotFound: ({ id }) => new ArtifactNotFound({ id }), StorageFailure: Effect.die }),
+          Effect.catchTag("StorageFailure", Effect.die),
         ),
         list_research_files: ({ id, ...wanted }) =>
           research
             .check(id)
             .pipe(Effect.andThen(stored.list(id, wanted)), Effect.catchTag("StorageFailure", Effect.die)),
         read_research_file: Effect.fnUntraced(
-          function* ({ id, path, from = 0 }) {
+          function* ({ id, path, from }) {
             yield* research.check(id);
-            const { object, size, type } = yield* stored.open(id, path, (all) =>
-              from < all ? { offset: from, length: Math.min(LONGEST_PART, all - from) } : undefined,
-            );
-            if (from > 0 && from >= size) {
-              yield* Effect.promise(() => object.body.cancel());
+            const file = yield* stored.findOne(id, path);
+            const { size, type } = file;
+            const at = from === undefined ? 0 : placeIn(file, from);
+            if (at === undefined) {
               return yield* new ResearchRefused({
-                message: `${path} is only ${size} bytes, so there's no more of it.`,
+                message: `${path} changed since you began reading it, or from isn't the next you got. Read it again without from.`,
               });
             }
+            const length = Math.min(LONGEST_PART, size - at);
+            const object = yield* stored.open(file, length === 0 ? undefined : { offset: at, length });
             const bytes = yield* Effect.promise(() => object.bytes());
-            const part = textPart(bytes, from + bytes.length >= size);
-            const next = from + (part?.used ?? 0);
+            const part = textPart(bytes, { isFirst: at === 0, isLast: at + length === size });
+            const next = at + (part?.used ?? 0);
             return {
               path,
               size,
               type,
               ...(part !== undefined && { text: part.text }),
-              ...(part !== undefined && next < size && { next }),
+              ...(part !== undefined && next < size && { next: `${next}.${file.key}` }),
               link: yield* content.downloadLink(id, path),
             };
           },

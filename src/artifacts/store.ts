@@ -5,6 +5,8 @@ import {
   ArtifactNotFound,
   type ArtifactWithFiles,
   FileNotFound,
+  ID_LENGTH,
+  ID_LETTERS,
   InvalidSave,
   LONGEST_TITLE,
   SaveConflict,
@@ -32,6 +34,7 @@ export interface FileChange {
 }
 
 export interface CreateInput {
+  readonly id?: string | undefined;
   readonly title: string;
   readonly files: ReadonlyArray<FileChange>;
   readonly by: string;
@@ -66,6 +69,7 @@ export interface Snapshot {
 
 const NO_COPY =
   "Research can't be copied yet, because its tables and stored files wouldn't come along. Nothing was made.";
+const WAS_DELETED = "That one was deleted, so it wasn't made again. Start a new one.";
 const NEEDS_A_PAGE = "Research needs its own page, index.html, before it can have a public link.";
 
 type Choose = (artifact: ArtifactWithFiles) => ReadonlyArray<string>;
@@ -107,9 +111,10 @@ const HAS_A_PAGE = `EXISTS (
   SELECT 1 FROM files WHERE artifact_id = artifacts.id AND path = '${ENTRY_PATH}' AND blob_key IS NOT NULL
 )`;
 
-const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 const newId = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join("");
+  Array.from(crypto.getRandomValues(new Uint8Array(ID_LENGTH)), (byte) => ID_LETTERS[byte % ID_LETTERS.length]).join(
+    "",
+  );
 
 const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const upload = Effect.fn("ArtifactStore.upload")(function* (bytes: Uint8Array) {
@@ -184,21 +189,25 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     const { title, main } = yield* checkNew(input);
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
-    const id = newId();
+    const { id = newId() } = input;
     const token = crypto.randomUUID();
-    const [created] = yield* attempt(() =>
+    const [created, deleted] = yield* attempt(() =>
       db.batch<Artifact>([
         db
           .prepare(
             `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by)
-             SELECT ?, ?, ?, 1, ?, ?, ?, ?, ? WHERE ${UPLOADS_READY}
+             SELECT ?, ?, ?, 1, ?, ?, ?, ?, ?
+             WHERE ${UPLOADS_READY} AND NOT EXISTS (SELECT 1 FROM deleted_artifacts WHERE id = ?)
+             ON CONFLICT (id) DO NOTHING
              RETURNING ${ARTIFACT_COLUMNS}`,
           )
-          .bind(id, title, main, token, now, input.by, now, input.by, keys, now, input.files.length),
+          .bind(id, title, main, token, now, input.by, now, input.by, keys, now, input.files.length, id),
+        db.prepare("SELECT id FROM deleted_artifacts WHERE id = ?").bind(id),
         ...landFiles(id, token, input.files, [], now),
       ]),
     );
-    return created?.results[0] ?? (yield* new UploadExpired());
+    if (deleted?.results.length === 1) return yield* new InvalidSave({ message: WAS_DELETED });
+    return created?.results[0] ?? (yield* findArtifact(id)) ?? (yield* new UploadExpired());
   });
 
   const explainRefusal = Effect.fnUntraced(function* (input: SaveInput) {
@@ -422,6 +431,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
           .bind(id),
         db.prepare("DELETE FROM research_files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
+        db.prepare("INSERT OR IGNORE INTO deleted_artifacts SELECT id FROM artifacts WHERE id = ?").bind(id),
         db.prepare("DELETE FROM artifacts WHERE id = ? RETURNING id").bind(id),
       ]),
     );
