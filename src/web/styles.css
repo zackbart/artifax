@@ -388,6 +388,12 @@ a {
   color: var(--ink);
 }
 
+@media (hover: none) {
+  .pin-toggle[aria-pressed="false"] {
+    display: none;
+  }
+}
+
 @media (hover: hover) {
   .cards li:not(:hover, :focus-within) .pin-toggle[aria-pressed="false"] {
     opacity: 0;
