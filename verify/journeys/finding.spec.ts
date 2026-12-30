@@ -14,40 +14,45 @@ test("someone finds a teammate's work by words inside it, opens it and comes bac
   proof,
 }) => {
   const bob = agentNamed("bob@example.com");
-  const doc = await bob.create("Spring crews", springPlan);
-  await bob.create("Pitch for spring", pitch);
-  await agent.create("Eavesdrop brand", eavesdrop);
-  await agent.create("Home page directions", homePages);
+  const doc = await bob.create("Wharf crews", {
+    ...springPlan,
+    "doc.md": `${springPlan["doc.md"]}\nThe wharf crew needs taller scaffolds.\n`,
+  });
+  await bob.create("Pitch for the wharf", { ...pitch, "slides/price.html": "<h2>$180 a visit to the wharf</h2>" });
+  await agent.create("Home page directions", {
+    ...homePages,
+    "home-a.html": `${homePages["home-a.html"]}<p>Open at the wharf all week.</p>`,
+  });
 
   await page.goto("/");
   const box = page.getByRole("searchbox");
-  await box.fill("ladders");
+  await box.fill("scaffolds");
   const results = page.getByRole("list").getByRole("link");
   await expect(results).toHaveCount(1);
-  await expect(results).toContainText("Spring crews");
-  await expect(results.locator("mark")).toHaveText(["ladders"]);
+  await expect(results).toContainText("Wharf crews");
+  await expect(results.locator("mark")).toHaveText(["scaffolds"]);
   await expect(page.getByText("1 found")).toBeVisible();
 
   await results.click();
-  await expect(pageContent(page).getByText("Order new ladders")).toBeVisible();
+  await expect(pageContent(page).getByText("taller scaffolds")).toBeVisible();
   await page.goBack();
-  await expect(box).toHaveValue("ladders");
+  await expect(box).toHaveValue("scaffolds");
   await expect(results).toHaveCount(1);
 
-  await box.fill("spring");
-  await expect(results).toHaveCount(2);
-  await expect(results.first()).toContainText("spring");
+  await box.fill("wharf crew");
+  await expect(page.getByText("1 found")).toBeVisible();
+  await expect(results).toContainText("Wharf crews");
   for (const { name, width, height, colorScheme } of SCREENS) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme });
-    await box.fill("visits");
+    await box.fill("wharf");
     await expect(results).toHaveCount(3);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await proof(`results ${name}`);
   }
 
   await bob.remove(doc);
-  await box.fill("ladders");
+  await box.fill("scaffolds");
   await expect(page.getByText("Nothing has all of those words.")).toBeVisible();
   await proof("nothing found");
   await box.fill("");
@@ -62,20 +67,20 @@ test("a pinned artifact shows first for everyone, and an agent can pin too", asy
   proof,
 }) => {
   const joe = agentNamed("agent:joe");
-  await agent.create("My plan", heading("My plan"));
-  await agent.create("Launch plan", launchPlan);
-  await agent.create("Spring crews", springPlan);
-  await agent.create("Home page directions", homePages);
-  const pricing = await agentNamed("bob@example.com").create("Bob's pricing", pitch);
+  await agent.create("Harbor plan", heading("Harbor plan"));
+  await agent.create("Harbor launch", launchPlan);
+  await agent.create("Harbor crews", springPlan);
+  await agent.create("Harbor directions", homePages);
+  const pricing = await agentNamed("bob@example.com").create("Harbor pricing", pitch);
   const kit = await joe.create("Team brand kit", eavesdrop);
   await joe.call("pin_artifact", { id: kit.id, pinned: true });
 
   await page.goto("/");
   const pinned = page.getByRole("region", { name: "Pinned" });
   await expect(pinned.getByRole("link", { name: /Team brand kit/ })).toBeVisible();
-  await page.getByRole("button", { name: "Pin My plan for the team" }).click();
+  await page.getByRole("button", { name: "Pin Harbor plan for the team" }).click();
   await expect(pinned.getByRole("link")).toHaveCount(2);
-  await page.getByRole("link", { name: /Launch plan/ }).hover();
+  await page.getByRole("link", { name: /Harbor launch/ }).hover();
   await proof("mine with a pin on offer");
 
   await page.goto(pricing.link);
@@ -96,7 +101,7 @@ test("a pinned artifact shows first for everyone, and an agent can pin too", asy
     await proof(`pinned ${name}`);
   }
 
-  await page.getByRole("button", { name: "Pin My plan for the team", pressed: true }).click();
-  await expect(pinned.getByRole("link", { name: /My plan/ })).toBeHidden();
-  await expect(page.getByRole("link", { name: /My plan/ })).toBeVisible();
+  await page.getByRole("button", { name: "Pin Harbor plan for the team", pressed: true }).click();
+  await expect(pinned.getByRole("link", { name: /Harbor plan/ })).toBeHidden();
+  await expect(page.getByRole("link", { name: /Harbor plan/ })).toBeVisible();
 });
