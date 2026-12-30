@@ -4,7 +4,7 @@ import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
 import { EditPanel } from "./edit-panel.tsx";
-import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact, setPublic } from "./api.ts";
+import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact, setPinned, setPublic } from "./api.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
 import { SharePanel } from "./share-panel.tsx";
@@ -33,7 +33,7 @@ export function Viewer({ id }: { readonly id: string }) {
   const [shown, setShown] = useState<OpenArtifact>();
   const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
   const [isSharing, setSharing] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -101,12 +101,23 @@ export function Viewer({ id }: { readonly id: string }) {
   }, [picking, writing.isOpen]);
 
   const makeCopy = async () => {
-    setCopyFailed(false);
+    setFailed(undefined);
     try {
       const copy = await copyArtifact(id);
       window.location.assign(`/a/${copy.id}`);
     } catch {
-      setCopyFailed(true);
+      setFailed("The copy didn't work. Try again.");
+    }
+  };
+
+  const isPinned = latest.data != null && latest.data.pinnedAt !== null;
+  const togglePinned = async () => {
+    setFailed(undefined);
+    try {
+      await setPinned(id, !isPinned);
+      await client.invalidateQueries({ queryKey });
+    } catch {
+      setFailed(isPinned ? "It's still pinned. Try again." : "It wasn't pinned. Try again.");
     }
   };
 
@@ -156,7 +167,7 @@ export function Viewer({ id }: { readonly id: string }) {
             ))
           )}
         </output>
-        {copyFailed && <p role="alert">The copy didn't work. Try again.</p>}
+        {failed !== undefined && <p role="alert">{failed}</p>}
         {isDeck && !gone && (
           <Button look="quiet" disabled={page.path === undefined} onClick={present}>
             Present
@@ -194,6 +205,7 @@ export function Viewer({ id }: { readonly id: string }) {
             <Menu
               label="More"
               items={[
+                { label: isPinned ? "Unpin for the team" : "Pin for the team", onChoose: () => void togglePinned() },
                 { label: "Share outside the team", onChoose: () => setSharingOnly(true) },
                 { label: "Make a copy", onChoose: () => void makeCopy() },
                 ...(isDeck || doc.isDoc

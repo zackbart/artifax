@@ -10,7 +10,7 @@ const localOnly = {
   message: "Nothing in src/ may import local-only code. dev/ skips sign-in.",
 };
 
-const ELSEWHERE = "(api|artifacts/|author|bridge/|comments/|frame|kinds/|outside|server/|web/)";
+const ELSEWHERE = "(api|artifacts/|author|bridge/|comments/|frame|kinds/|outside|search/|server/|web/)";
 
 interface Pattern {
   regex: string;
@@ -24,7 +24,7 @@ const boundary = (...patterns: Array<Pattern>): ["error", { patterns: Array<Patt
 ];
 
 const browserOnly = {
-  regex: "^(effect(/|$)|(\\.\\./)+(api|artifacts/|kinds/|server/))",
+  regex: "^(effect(/|$)|(\\.\\./)+(api|artifacts/|kinds/|search/|server/))",
   message: "Use `import type`. Importing server code here ships Effect to the browser.",
   allowTypeImports: true,
 };
@@ -97,10 +97,20 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/search/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "^\\.\\./(artifacts/(store|sweep)|api|author|bridge|comments|frame|kinds|server|web)",
+          message:
+            "Search only keeps and finds words. src/server/search.ts reads the artifacts and passes the words in.",
+        }),
+      },
+    },
+    {
       files: ["src/kinds/**"],
       rules: {
         "no-restricted-imports": boundary({
-          regex: "/(api|bridge|comments|server|web|in-page)|/artifacts/(store|sweep)",
+          regex: "/(api|bridge|comments|search|server|web|in-page)|/artifacts/(store|sweep)",
           message: "A kind only reads files and writes a page. Storage and serving stay in src/server.",
         }),
       },

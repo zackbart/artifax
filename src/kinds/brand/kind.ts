@@ -72,5 +72,17 @@ export const brand: Kind = {
   isFragment: () => false,
   isHidden: () => false,
   view: (_, { width = 1280 }) => viewOfPage(ENTRY_PATH, width),
+  words: ({ texts }) => {
+    const found = read(texts.get(BRAND_PATH));
+    if (Result.isFailure(found)) return "";
+    const { about, colors, fonts = [], logos = [], voice = [], rules = [] } = found.success;
+    return [
+      about,
+      ...colors.flatMap(({ name, value, use }) => [name, value, use]),
+      ...[...fonts, ...logos].flatMap(({ name, use }) => [name, use]),
+      ...voice,
+      ...rules,
+    ].join(" ");
+  },
   problems,
 };

@@ -31,7 +31,7 @@ none of those can decide it.
 | A save that landed is never reported as failed                        | `NOT_CHECKED` in `src/server/agent.ts`, `test/failing-storage.test.ts`          |
 | Saves land whole, and no file is lost or leaked                       | `test/store.model.test.ts`, random sequences and races                          |
 | The app origin never serves a page's HTML                             | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| People sign in to write docs, comment and share, never to use tools   | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| People sign in to write, comment, pin and share, never to use tools   | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
 | Outsiders open only what has a public link, and off means off at once | `findPublic` runs on every visit, `test/public-links.test.ts`                   |
 | Agents can't make anything public                                     | no tool takes it, `test/public-links.test.ts`                                   |
 | Fixing words by hand changes those letters and nothing else           | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
@@ -57,6 +57,10 @@ none of those can decide it.
 | Two people's changes to a doc both stay, or someone is asked          | `merge.ts`, `src/server/docs.ts`, `verify/journeys/docs.spec.ts`                |
 | A lost reply or a second try never doubles someone's words            | `landedIn` in `src/kinds/doc/in-page/sync.ts`, `verify/journeys/docs.spec.ts`   |
 | A doc's links only open safe addresses, and its HTML shows as text    | `src/kinds/doc/html.ts`, `test/doc.test.ts`                                     |
+| Search never misses a save, rename, copy or delete                    | `outOfDate` in `src/search/store.ts`, `test/store.model.test.ts`                |
+| Artifacts from before search are found without anyone saving them     | `Search` in `src/server/search.ts`, `test/migrations.test.ts`                   |
+| Every kind says which of its words people read, so code isn't found   | `words` on each kind, `test/search.test.ts`                                     |
+| The dashboard's line lists, searches and starts docs, nothing else    | `HqApi` in `src/server/worker.ts`, `test/hq.test.ts`, `test/identity.test.ts`   |
 | `edit_artifact` changes words found exactly once, or nothing at all   | `edited` in `src/server/agent.ts`, `test/doc.test.ts`                           |
 | Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
@@ -83,6 +87,8 @@ none of those can decide it.
 - A template is just an artifact you copy. Don't add a separate kind.
 - Someone with a public link sees the page and nothing of artifax: no names, comments or bridge. Slides add their own two
   buttons, because nothing else could present them.
+- A pinned artifact is pinned for the whole team, whoever made it. It has nothing to do with the pins on comments.
+- artifax doesn't know about clients, folders or tags. A dashboard that does keeps its own list of artifact ids.
 - There is no version history, on purpose.
 - Tool descriptions and errors in `src/server/agent.ts` and `model.ts` are the only manual an agent gets. Say what to do next.
 - Connecta decides who may use artifax through it. artifax only checks who they are.

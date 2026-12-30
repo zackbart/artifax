@@ -11,6 +11,7 @@ import {
   WordsNotFound,
 } from "./artifacts/model.ts";
 import { Anchor, InvalidComment, Thread, ThreadNotFound } from "./comments/model.ts";
+import { Excerpt } from "./search/model.ts";
 
 export class Viewer extends Context.Service<Viewer, { readonly author: string; readonly throughAgent: boolean }>()(
   "artifax/api/Viewer",
@@ -34,6 +35,13 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
   .add(
     HttpApiEndpoint.get("me", "/me", { success: Schema.Struct({ author: Schema.String }) }),
     HttpApiEndpoint.get("list", "/artifacts", { success: Schema.Array(Artifact) }),
+    HttpApiEndpoint.get("search", "/search", {
+      query: { words: Schema.String },
+      success: Schema.Struct({
+        found: Schema.Array(Schema.Struct({ artifact: Artifact, excerpt: Schema.optionalKey(Excerpt) })),
+        isComplete: Schema.Boolean,
+      }),
+    }),
     HttpApiEndpoint.get("get", "/artifacts/:id", {
       params: { id: Schema.String },
       success: Schema.Struct({
@@ -58,6 +66,12 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       params: { id: Schema.String },
       payload: Schema.Struct({ isPublic: Schema.Boolean }),
       success: Schema.Struct({ publicLink: Schema.NullOr(Schema.String) }),
+      error: ArtifactNotFound,
+    }),
+    HttpApiEndpoint.put("setPinned", "/artifacts/:id/pinned", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ isPinned: Schema.Boolean }),
+      success: Artifact,
       error: ArtifactNotFound,
     }),
     HttpApiEndpoint.post("findWords", "/artifacts/:id/words/find", {

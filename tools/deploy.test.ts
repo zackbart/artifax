@@ -64,6 +64,14 @@ test("the Worker gets everything it reads, and its link key stays secret", async
   expect(given.get("CONTENT_LINK_KEY")).toBe("secret_text");
 });
 
+test("the dashboard's audience is passed on only when there is one", async () => {
+  const given = async (values: Record<string, string>) =>
+    (await planned({ ...settings, ...values })).bindings["Worker"]?.some(({ sid }) => sid === "HQ_ACCESS_AUD");
+  expect(await given({ HQ_ACCESS_AUD: "dashboard-audience" })).toBe(true);
+  expect(await given({ HQ_ACCESS_AUD: "" })).toBe(false);
+  expect(await given({})).toBe(false);
+});
+
 test("a missing setting, a short link key or one shared address stops it", async () => {
   const { ACCESS_AUD: _, ...unprotected } = settings;
   await expect(planned(unprotected)).rejects.toThrow("ACCESS_AUD");

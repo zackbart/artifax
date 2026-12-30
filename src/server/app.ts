@@ -7,11 +7,14 @@ import { sweepExpiredFiles } from "../artifacts/sweep.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { CommentStore } from "../comments/store.ts";
 import { PUT_IN_PAGES } from "../kinds/index.ts";
+import { SearchStore } from "../search/store.ts";
 import { agentLayer } from "./agent.ts";
 import type { Browser } from "./camera.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
+import { Hq } from "./hq.ts";
 import type { Identify } from "./identity.ts";
+import { Search } from "./search.ts";
 
 export interface AppOptions {
   readonly db: D1Database;
@@ -53,8 +56,15 @@ export const createApp = (options: AppOptions) => {
   }
   if (options.linkKey.length < 32) throw new Error("The link key must be at least 32 characters");
 
-  const store = Layer.merge(ArtifactStore.layer(options.db, options.files), CommentStore.layer(options.db));
-  const services = Content.layer(options).pipe(Layer.provideMerge(store));
+  const store = Layer.mergeAll(
+    ArtifactStore.layer(options.db, options.files),
+    CommentStore.layer(options.db),
+    SearchStore.layer(options.db),
+  );
+  const services = Hq.layer(options).pipe(
+    Layer.provideMerge(Layer.merge(Content.layer(options), Search.layer)),
+    Layer.provideMerge(store),
+  );
   const runtime = ManagedRuntime.make(services);
   const api = HttpRouter.toWebHandler(
     HttpApiBuilder.layer(Api).pipe(
@@ -93,6 +103,9 @@ export const createApp = (options: AppOptions) => {
     },
     agent: (request: Request, author: string) =>
       agent.handler(request, Context.make(Viewer, { author, throughAgent: true })),
+    hq: async (request: Request, author: string): Promise<Response> =>
+      withHeaders(await runtime.runPromise(Hq.pipe(Effect.flatMap((hq) => hq.respond(request, author)))), NEVER_A_PAGE),
     sweep: () => runtime.runPromise(sweepExpiredFiles(options.db, options.files)),
+    catchUpSearch: () => runtime.runPromise(Search.pipe(Effect.flatMap((search) => search.catchUp()))),
   };
 };

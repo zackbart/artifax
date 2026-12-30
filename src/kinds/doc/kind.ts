@@ -22,6 +22,15 @@ const shownAsCode = (content: ReadonlyArray<JSONContent>): ReadonlyArray<string>
     ...shownAsCode(inside),
   ]);
 
+const HOLDS_WORDS = ["paragraph", "heading", "codeBlock"];
+
+const wordsOf = ({ type = "", text, attrs, content = [] }: JSONContent): string => {
+  if (text !== undefined) return text;
+  if (type === "image") return ` ${String(attrs?.["alt"] ?? "")} `;
+  if (type === "asWritten" || type === "asWrittenInline") return String(attrs?.["source"]);
+  return type === "hardBreak" ? " " : content.map(wordsOf).join(HOLDS_WORDS.includes(type) ? "" : " ");
+};
+
 const short = (source: string) => {
   const line = source.replaceAll(/\s+/g, " ");
   return line.length > LONGEST_NAMED ? `${line.slice(0, LONGEST_NAMED)}…` : line;
@@ -38,6 +47,7 @@ export const doc: Kind = {
   isFragment: () => false,
   isHidden: (path) => path === DOC_PATH,
   view: (_, { width = PAGE_WIDTH }) => viewOfPage(ENTRY_PATH, width),
+  words: ({ texts }) => contentOf(texts).map(wordsOf).join(" "),
   problems: async (opened) => {
     if ((opened.texts.get(DOC_PATH) ?? "").length > LONGEST_DOC) {
       return [`${DOC_PATH} is too long for people to write in. Split it into more than one doc.`];

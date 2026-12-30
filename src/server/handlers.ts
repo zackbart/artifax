@@ -4,10 +4,12 @@ import { HttpApiBuilder } from "effect/http-api";
 import { Api, ForeignOrigin, NotSignedIn, SignedIn, SignInUnavailable, Viewer } from "../api.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { CommentStore } from "../comments/store.ts";
+import { MOST_FOUND } from "../limits.ts";
 import { Content } from "./content.ts";
 import { docs } from "./docs.ts";
 import { handEdits } from "./hand-edits.ts";
 import type { Identify } from "./identity.ts";
+import { Search } from "./search.ts";
 
 export const signedInLayer = (options: { readonly appOrigin: string; readonly identify: Identify }) =>
   Layer.succeed(
@@ -32,12 +34,21 @@ export const artifactsLayer = HttpApiBuilder.group(
     const store = yield* ArtifactStore;
     const content = yield* Content;
     const comments = yield* CommentStore;
+    const search = yield* Search;
     const edits = handEdits(store);
     const written = docs(store);
 
     return handlers.handleAll({
       me: () => Viewer.pipe(Effect.map(({ author }) => ({ author }))),
       list: () => store.list().pipe(Effect.orDie),
+      search: ({ query }) =>
+        search.find(query.words, MOST_FOUND).pipe(
+          Effect.map(({ found, isComplete }) => ({
+            found: found.map(({ artifact, excerpt }) => ({ artifact, ...(excerpt !== undefined && { excerpt }) })),
+            isComplete,
+          })),
+          Effect.orDie,
+        ),
       get: Effect.fnUntraced(
         function* ({ params }) {
           const artifact = yield* store.get(params.id);
@@ -68,6 +79,8 @@ export const artifactsLayer = HttpApiBuilder.group(
           Effect.map((artifact) => ({ publicLink: content.publicLink(artifact) })),
           Effect.catchTag("StorageFailure", Effect.die),
         ),
+      setPinned: ({ params, payload }) =>
+        store.setPinned(params.id, payload.isPinned).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       findWords: ({ params, payload }) =>
         edits.canChange(params.id, payload).pipe(
           Effect.map((found) => ({ found })),

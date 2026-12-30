@@ -24,7 +24,10 @@ This is early, and it only runs on your own computer so far.
 - [x] Compare designs side by side on a board, at any screen size
 - [x] Write docs together with agents, saved as plain Markdown
 - [x] Fix words and titles yourself, right on the page
+- [x] Search every title and the words inside, across the whole team
+- [x] Pin the ones everyone needs, so they show first
 - [x] Start a new page or deck from a copy
+- [x] List, search and start docs from a dashboard of your own
 - [x] Share a page or slides with someone outside the team, and stop sharing any time
 - [ ] Put it online with your team's sign-in
 
@@ -45,15 +48,17 @@ It prints two links: the list, and a sample page. `pnpm run app down` stops it.
 flowchart TB
   team(["Your team"]) --> access["<b>Cloudflare Access</b><br/>your sign-in"]
   agents(["Your AI agents"]) --> connecta["<b>Connecta</b><br/>says who is calling"]
+  dashboard(["Your own dashboard"])
   guests(["Someone you sent a public link"])
 
   access -->|open, comment, write, share| artifax
   connecta -->|make, read, change, look| artifax
+  dashboard -->|list, search, start docs| artifax
   guests -->|only see that one page| artifax
 
   artifax["<b>artifax</b><br/>one Cloudflare Worker<br/>shows each page in a locked box on its own web address"]
 
-  artifax --> d1[("<b>D1</b><br/>titles, comments,<br/>who made what")]
+  artifax --> d1[("<b>D1</b><br/>titles, comments, search,<br/>who made what")]
   artifax --> r2[("<b>R2</b><br/>the files")]
   artifax --> browser["<b>Browser Rendering</b><br/>pictures for agents"]
 ```
@@ -68,16 +73,17 @@ artifact, and it's what people outside the team see when you share a link.
 1. In Cloudflare Access, make an application for the first address and allow your team. Leave the second address out.
 2. Give artifax these settings. Make the link key a long random secret, because it signs the links to your files.
 
-   | Setting                 | What it is                                                |
-   | ----------------------- | --------------------------------------------------------- |
-   | `ARTIFAX_APP_HOST`      | The address your team uses, such as `artifax.example.com` |
-   | `ARTIFAX_SHARE_HOST`    | The second address, such as `share.example.com`           |
-   | `ACCESS_TEAM_DOMAIN`    | Your team's address on `cloudflareaccess.com`             |
-   | `ACCESS_AUD`            | The audience of the application from step 1               |
-   | `CONNECTA_ACCESS_AUD`   | The audience of your Connecta's Access application        |
-   | `CONTENT_LINK_KEY`      | At least 32 random characters                             |
-   | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account                                   |
-   | `ALCHEMY_STATE_WORKER`  | The name of your Alchemy state store                      |
+   | Setting                 | What it is                                                                            |
+   | ----------------------- | ------------------------------------------------------------------------------------- |
+   | `ARTIFAX_APP_HOST`      | The address your team uses, such as `artifax.example.com`                             |
+   | `ARTIFAX_SHARE_HOST`    | The second address, such as `share.example.com`                                       |
+   | `ACCESS_TEAM_DOMAIN`    | Your team's address on `cloudflareaccess.com`                                         |
+   | `ACCESS_AUD`            | The audience of the application from step 1                                           |
+   | `CONNECTA_ACCESS_AUD`   | The audience of your Connecta's Access application                                    |
+   | `HQ_ACCESS_AUD`         | Optional. The audience of your own dashboard's Access application, if you connect one |
+   | `CONTENT_LINK_KEY`      | At least 32 random characters                                                         |
+   | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account                                                               |
+   | `ALCHEMY_STATE_WORKER`  | The name of your Alchemy state store                                                  |
 
 3. `pnpm run deploy:plan` shows what would change, and `pnpm run deploy:prod` does it. Both take `--profile` for the
    Alchemy profile to use.
@@ -105,8 +111,37 @@ remoteMcp("artifax", {
     header: "cf-access-jwt-assertion",
     agents: async (_, { principal }) => `agent:${principal.name}`,
   },
+  usageGuide: {
+    summary: "Read before look_at_artifact: how to see its pictures instead of a stored reference.",
+    content: `# Seeing pictures
+
+Through call_tool, pictures over about 24 KB come back as a stored reference. To see them, run a read program that emits
+each part of the answer:
+
+    const r = await connecta.call("artifax.look_at_artifact", { id });
+    for (const b of r.content) await connecta.emit(b);`,
+  },
 });
 ```
+
+The `usageGuide` is there because Connecta stores big answers instead of showing them, and most pictures are big.
+
+## Connect your own dashboard
+
+If your team has its own dashboard, it can list artifacts, search them and start docs over the same kind of private line.
+Bind artifax's `HqApi` to it and send ordinary requests to `https://artifax.internal`. It can't reach anything else.
+
+| Request                              | What comes back                                                    |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `GET /hq/artifacts?ids=a,b,c`        | `{ artifacts }`, up to 100, leaving out any that no longer exist   |
+| `GET /hq/artifacts?q=words&limit=20` | `{ artifacts }`, best match first. Without `q`, the latest changes |
+| `POST /hq/docs` with `{ title }`     | `{ artifact }`, a new empty doc that belongs to whoever asked      |
+
+Each artifact has an `id`, `title`, `kind`, `link`, `createdBy`, `updatedAt`, `pinned` and `public`, plus an `excerpt` when
+the words were found inside it.
+
+Every request says who is asking: pass on the person's `cf-access-jwt-assertion`, or send `Authorization: Bearer agent:<name>`
+for an agent, never both. Set `HQ_ACCESS_AUD` to your dashboard's Access audience so its people are let in.
 
 ## Is it safe to open a page an agent made?
 

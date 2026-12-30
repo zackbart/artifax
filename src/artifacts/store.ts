@@ -16,6 +16,7 @@ import { attempt } from "./attempt.ts";
 import { checkChange, checkNew, checkTitle } from "./checks.ts";
 import { isMainFile, KIND_NAMES, type MainFile } from "./main-file.ts";
 
+const EVERY_ROW = -1;
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 
 export type FileBucket = Pick<R2Bucket, "get" | "put">;
@@ -75,9 +76,11 @@ export class ArtifactStore extends Context.Service<
     save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
+    setPinned(id: string, isPinned: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
     findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
-    list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
+    list(most?: number): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
+    those(ids: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
     read(id: string, choose: Choose): Effect.Effect<Snapshot, ArtifactNotFound | StorageFailure>;
     remove(id: string): Effect.Effect<void, ArtifactNotFound | StorageFailure>;
@@ -87,7 +90,7 @@ export class ArtifactStore extends Context.Service<
 }
 
 const ARTIFACT_COLUMNS = `id, title, main, save, created_at AS createdAt, created_by AS createdBy,
-  updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey`;
+  updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey, pinned_at AS pinnedAt`;
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
   WHERE blobs.taken = 0 AND blobs.expires_at > ?) = ?`;
@@ -282,6 +285,20 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return changed ?? (yield* new ArtifactNotFound({ id }));
   });
 
+  const setPinned = Effect.fn("ArtifactStore.setPinned")(function* (id: string, isPinned: boolean) {
+    const now = yield* Clock.currentTimeMillis;
+    const changed = yield* attempt(() =>
+      db
+        .prepare(
+          `UPDATE artifacts SET pinned_at = iif(?, coalesce(pinned_at, ?), NULL)
+           WHERE id = ? RETURNING ${ARTIFACT_COLUMNS}`,
+        )
+        .bind(isPinned ? 1 : 0, now, id)
+        .first<Artifact>(),
+    );
+    return changed ?? (yield* new ArtifactNotFound({ id }));
+  });
+
   const findPublic = Effect.fn("ArtifactStore.findPublic")(function* (key: string) {
     const id = yield* attempt(() =>
       db.prepare("SELECT id FROM artifacts WHERE public_key = ?").bind(key).first<string>("id"),
@@ -335,11 +352,25 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return { artifact, files: new Map(files.flat()) };
   });
 
-  const list = Effect.fn("ArtifactStore.list")(function* () {
+  const list = Effect.fn("ArtifactStore.list")(function* (most = EVERY_ROW) {
     const artifacts = yield* attempt(() =>
-      db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts ORDER BY updated_at DESC, id`).all<Artifact>(),
+      db
+        .prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts ORDER BY updated_at DESC, id LIMIT ?`)
+        .bind(most)
+        .all<Artifact>(),
     );
     return artifacts.results;
+  });
+
+  const those = Effect.fn("ArtifactStore.those")(function* (ids: ReadonlyArray<string>) {
+    const artifacts = yield* attempt(() =>
+      db
+        .prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id IN (SELECT value FROM json_each(?))`)
+        .bind(JSON.stringify(ids))
+        .all<Artifact>(),
+    );
+    const found = new Map(artifacts.results.map((artifact) => [artifact.id, artifact]));
+    return [...new Set(ids)].flatMap((id) => found.get(id) ?? []);
   });
 
   const open = Effect.fn("ArtifactStore.open")(function* (id: string, path: string) {
@@ -373,5 +404,19 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  return ArtifactStore.of({ upload, create, save, copy, setPublic, findPublic, get, list, open, read, remove });
+  return ArtifactStore.of({
+    upload,
+    create,
+    save,
+    copy,
+    setPublic,
+    setPinned,
+    findPublic,
+    get,
+    list,
+    those,
+    open,
+    read,
+    remove,
+  });
 };

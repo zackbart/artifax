@@ -6,15 +6,18 @@ export type Identify = (request: Request) => Promise<SignIn>;
 
 type AccessOptions = Pick<AccessVerifierOptions, "keys"> & {
   readonly teamDomain: string;
-  readonly audience: string;
+  readonly audience: string | ReadonlyArray<string>;
 };
 
 const AGENT = /^Bearer (agent:[a-zA-Z0-9_-]{1,120})$/;
 const REFUSED = { ok: false, status: 401 } as const;
 
 export const accessIdentity = (options: AccessOptions): Identify => {
-  if (!options.teamDomain || !options.audience) throw new Error("Set the Cloudflare Access team domain and audience");
-  const verifier = createAccessVerifier(options);
+  const audience = [options.audience].flat().filter((each) => each !== "");
+  if (!options.teamDomain || audience.length === 0) {
+    throw new Error("Set the Cloudflare Access team domain and audience");
+  }
+  const verifier = createAccessVerifier({ ...options, audience });
   return async (request) => {
     const result = await verifier.verify(accessTokenFromRequest(request));
     if (!result.ok) return result.reason === "keys_unavailable" ? { ok: false, status: 503 } : REFUSED;
@@ -22,7 +25,7 @@ export const accessIdentity = (options: AccessOptions): Identify => {
   };
 };
 
-export const connectaIdentity = (options: AccessOptions): Identify => {
+export const personOrAgentIdentity = (options: AccessOptions): Identify => {
   const identifyPerson = accessIdentity(options);
   return async (request) => {
     const authorization = request.headers.get("authorization");
