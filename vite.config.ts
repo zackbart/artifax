@@ -8,6 +8,7 @@ const IN_PAGES = {
   "design": "src/kinds/board/in-page/design.ts",
   "brand-page": "src/kinds/brand/in-page/main.ts",
   "doc": "src/kinds/doc/in-page/main.ts",
+  "research": "src/kinds/research/in-page/main.ts",
 };
 
 const environmentFor = (name: string) => name.replaceAll("-", "_");

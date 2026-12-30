@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import type { Artifact } from "../artifacts/model.ts";
+import { type Artifact, DATA_FOLDER } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textsIn } from "../artifacts/text.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
@@ -8,45 +8,18 @@ import { FRAME_SANDBOX } from "../frame.ts";
 import { KINDS } from "../kinds/index.ts";
 import { BIGGEST_FILE } from "../limits.ts";
 import { OUTSIDE } from "../outside.ts";
+import { ResearchFiles } from "../research/store.ts";
 import { openFile } from "./open-file.ts";
+import { type Reader, Research } from "./research.ts";
+import { researchPages } from "./research-pages.ts";
+import { typeOf, TYPES } from "./types.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
 const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
 const UPLOADS = "upload";
+const ADDS_TO = "add-";
+const DOWNLOADS_FROM = "get-";
 const PUBLIC = "p";
-
-const TYPES: Record<string, string> = {
-  avif: "image/avif",
-  css: "text/css; charset=utf-8",
-  csv: "text/csv; charset=utf-8",
-  gif: "image/gif",
-  htm: "text/html; charset=utf-8",
-  html: "text/html; charset=utf-8",
-  ico: "image/x-icon",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  js: "text/javascript; charset=utf-8",
-  json: "application/json; charset=utf-8",
-  md: "text/markdown; charset=utf-8",
-  mjs: "text/javascript; charset=utf-8",
-  mp3: "audio/mpeg",
-  mp4: "video/mp4",
-  otf: "font/otf",
-  pdf: "application/pdf",
-  png: "image/png",
-  svg: "image/svg+xml",
-  ttf: "font/ttf",
-  txt: "text/plain; charset=utf-8",
-  wasm: "application/wasm",
-  webm: "video/webm",
-  webp: "image/webp",
-  woff: "font/woff",
-  woff2: "font/woff2",
-  xml: "application/xml; charset=utf-8",
-};
-
-const typeOf = (path: string) =>
-  TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
 
 const policy = (framedBy: string | undefined) =>
   [
@@ -75,8 +48,19 @@ const withScripts = async (page: Response, all: ReadonlyArray<string>) => {
   return new Response(new Blob([bytes.subarray(0, at), all.join(""), bytes.subarray(at)]), page);
 };
 
+const decoded = (segments: ReadonlyArray<string>) => {
+  try {
+    return decodeURIComponent(segments.join("/"));
+  } catch {
+    return undefined;
+  }
+};
+
 const plain = (status: number, message: string) =>
-  new Response(message, { status, headers: { "cache-control": "no-store", "content-type": "text/plain" } });
+  new Response(message, {
+    status,
+    headers: { "access-control-allow-origin": "*", "cache-control": "no-store", "content-type": "text/plain" },
+  });
 
 export interface ContentOptions {
   readonly appOrigin: string;
@@ -90,6 +74,8 @@ export class Content extends Context.Service<
     link(artifactId: string): Effect.Effect<string>;
     publicLink(artifact: Pick<Artifact, "publicKey">): string | null;
     uploadLink(): Effect.Effect<string>;
+    researchUploadLink(artifactId: string): Effect.Effect<string>;
+    downloadLink(artifactId: string, path: string): Effect.Effect<string>;
     respond(request: Request): Effect.Effect<Response>;
   }
 >()("artifax/server/Content") {
@@ -98,6 +84,7 @@ export class Content extends Context.Service<
 
 const make = Effect.fnUntraced(function* (options: ContentOptions) {
   const store = yield* ArtifactStore;
+  const research = researchPages(yield* Research, yield* ResearchFiles);
   const key = yield* Effect.promise(() =>
     crypto.subtle.importKey(
       "raw",
@@ -121,6 +108,13 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     publicKey === null ? null : `${options.contentOrigin}/${PUBLIC}/${publicKey}/`;
 
   const uploadLink = () => grant(UPLOADS, UPLOAD_LINK_LIFETIME_MS);
+
+  const researchUploadLink = (artifactId: string) => grant(ADDS_TO + artifactId, UPLOAD_LINK_LIFETIME_MS);
+
+  const downloadLink = (artifactId: string, path: string) =>
+    grant(DOWNLOADS_FROM + artifactId, UPLOAD_LINK_LIFETIME_MS).pipe(
+      Effect.map((address) => `${address}/${path.split("/").map(encodeURIComponent).join("/")}`),
+    );
 
   const isGranted = Effect.fnUntraced(function* (allows: string, proof: string) {
     const [, expires, signature] = /^(\d{1,16})\.([0-9a-f]{64})$/.exec(proof) ?? [];
@@ -155,6 +149,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
   const respond = Effect.fn("Content.respond")(function* (request: Request) {
     const { origin, pathname } = new URL(request.url);
     const [, allows = "", proof = "", ...segments] = pathname.split("/");
+    if (request.method === "OPTIONS" && segments[0] === DATA_FOLDER) return research.preflight();
     if (allows === PUBLIC) {
       const publicId = yield* store.findPublic(proof).pipe(Effect.orDie);
       if (publicId === undefined) return plain(404, "This link doesn't work. It may have been turned off.");
@@ -163,6 +158,13 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }
     if (!(yield* isGranted(allows, proof))) return plain(403, "This link has expired. Get a new one.");
     if (allows === UPLOADS) return yield* receive(request);
+    if (allows.startsWith(ADDS_TO) || allows.startsWith(DOWNLOADS_FROM)) {
+      const path = decoded(segments);
+      if (path === undefined) return plain(400, "The address is malformed");
+      return allows.startsWith(ADDS_TO)
+        ? yield* research.receive(request, allows.slice(ADDS_TO.length), path)
+        : yield* research.download(request, allows.slice(DOWNLOADS_FROM.length), path);
+    }
     return yield* respondWith(request, allows, segments, "team");
   });
 
@@ -170,25 +172,25 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     request: Request,
     artifactId: string,
     segments: ReadonlyArray<string>,
-    reader: "team" | "anyone",
+    reader: Reader,
   ) {
+    const asked = decoded(segments);
+    if (asked === undefined) return plain(400, "The address is malformed");
+    if (asked.startsWith(`${DATA_FOLDER}/`)) {
+      return yield* research.respond(request, artifactId, asked.slice(DATA_FOLDER.length + 1), reader);
+    }
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Only GET is supported");
+    const path = asked || ENTRY_PATH;
 
-    const path = yield* Effect.try({
-      try: () => decodeURIComponent(segments.join("/")) || ENTRY_PATH,
-      catch: () => "malformed",
-    }).pipe(Effect.option);
-    if (path._tag === "None") return plain(400, "The address is malformed");
-
-    if (reader === "anyone" && (yield* isHidden(artifactId, path.value))) {
+    if (reader === "anyone" && (yield* isHidden(artifactId, path))) {
       return plain(404, "This isn't shared on its own. Open the link you were given.");
     }
 
-    return yield* open(artifactId, path.value).pipe(
+    return yield* open(artifactId, path).pipe(
       Effect.flatMap(({ etag, body, main }) => {
-        const { scriptInFramedPages: framed, editor } = KINDS[main];
-        const isFramed = framed !== undefined && path.value !== ENTRY_PATH;
-        const type = typeOf(path.value);
+        const { scriptInFramedPages: framed, editor, helper } = KINDS[main];
+        const isFramed = framed !== undefined && path !== ENTRY_PATH;
+        const type = typeOf(path);
         const headers = new Headers({
           "access-control-allow-origin": "*",
           "cache-control": "private, no-cache",
@@ -203,11 +205,12 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
           return Effect.succeed(new Response(null, { status: 304, headers }));
         }
         if (request.method === "HEAD") return Effect.succeed(new Response(null, { headers }));
-        const isEditable = editor !== undefined && path.value === ENTRY_PATH;
+        const isEditable = editor !== undefined && path === ENTRY_PATH;
         const scripts = [
           ...(reader === "team" ? [scriptAt(BRIDGE_PATH)] : []),
           ...(reader === "team" && isEditable ? [scriptLater(editor)] : []),
           ...(isFramed ? [scriptAt(framed)] : []),
+          ...(helper !== undefined ? [scriptAt(helper)] : []),
         ];
         return body.pipe(
           Effect.map((made) => new Response(made, { headers })),
@@ -226,5 +229,5 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     );
   });
 
-  return Content.of({ link, publicLink, uploadLink, respond });
+  return Content.of({ link, publicLink, uploadLink, researchUploadLink, downloadLink, respond });
 });

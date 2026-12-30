@@ -1,0 +1,544 @@
+import { env } from "cloudflare:workers";
+import { expect, test } from "vitest";
+import { createApp } from "../src/server/app.ts";
+import type { Databases } from "../src/research/sweep.ts";
+import { agentFor } from "../verify/agent.ts";
+import { APP, options } from "./options.ts";
+
+const appWith = (research: Databases) => {
+  const app = createApp({ ...options, research });
+  const alice = agentFor({
+    url: APP,
+    fetch: (url, init) => app.agent(new Request(url, init as RequestInit<never>), "alice@example.com"),
+  });
+  return { app, alice };
+};
+
+const { app, alice } = appWith(env.RESEARCH);
+
+interface Rows {
+  readonly columns: ReadonlyArray<string>;
+  readonly rows: ReadonlyArray<Record<string, unknown>>;
+  readonly stoppedEarly?: boolean;
+}
+
+const MB = 1024 * 1024;
+
+const start = async (files: Record<string, string> = {}) =>
+  (await alice.create("Garden survey", { "research.json": "{}", ...files })).id;
+
+const change = (id: string, ...statements: ReadonlyArray<string | { sql: string; params: ReadonlyArray<unknown> }>) =>
+  alice.call<{ rowsChanged: number }>("change_research", {
+    id,
+    statements: statements.map((statement) => (typeof statement === "string" ? { sql: statement } : statement)),
+  });
+
+const query = (id: string, sql: string, params?: ReadonlyArray<unknown>) =>
+  alice.call<Rows>("query_research", { id, sql, ...(params !== undefined && { params }) });
+
+const refusedQuery = (id: string, sql: string, params?: ReadonlyArray<unknown>) =>
+  alice.refusal("query_research", { id, sql, ...(params !== undefined && { params }) });
+
+const linkFor = async (id: string) => (await alice.call<{ link: string }>("add_research_files", { id })).link;
+
+const send = (address: string, body: Uint8Array | ReadableStream, headers: Record<string, string> = {}) =>
+  app.fetch(new Request(address, { method: "PUT", body, headers }));
+
+const upload = async (id: string, path: string, body: Uint8Array | string, headers: Record<string, string> = {}) => {
+  const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+  return send(`${await linkFor(id)}/${path}`, bytes, { "content-length": String(bytes.length), ...headers });
+};
+
+const api = (path: string, init?: RequestInit) =>
+  app.fetch(new Request(`${APP}/api/artifacts/${path}`, init as RequestInit<never>));
+
+const open = async (id: string, path: string, headers: Record<string, string> = {}) => {
+  const { contentUrl } = await (await api(id)).json<{ contentUrl: string }>();
+  return app.fetch(new Request(`${contentUrl}_research/files/${path}`, { headers }));
+};
+
+const list = (id: string, wanted: Record<string, string> = {}) =>
+  alice.call<{
+    folders: ReadonlyArray<{ path: string; files: number }>;
+    files: ReadonlyArray<{ path: string; size: number; type: string }>;
+    next?: string;
+  }>("list_research_files", { id, ...wanted });
+
+const storedKeys = async () => (await env.FILES.list()).objects.map(({ key }) => key);
+
+const sweepLater = async (swept = app) => {
+  await env.DB.prepare("UPDATE blobs SET expires_at = expires_at - 86400000 WHERE expires_at IS NOT NULL").run();
+  await swept.sweep();
+};
+
+test("an agent makes tables, loads rows and reads them back as they were", async () => {
+  const id = await start();
+  const rows = [
+    { name: "Fern", height: 40, note: "Likes shade" },
+    { name: "Moss", height: 2.5, note: null },
+  ];
+  const { rowsChanged } = await change(
+    id,
+    "CREATE TABLE plants (name TEXT PRIMARY KEY, height, note)",
+    {
+      sql: "INSERT INTO plants SELECT value ->> 'name', value ->> 'height', value ->> 'note' FROM json_each(?)",
+      params: [JSON.stringify(rows)],
+    },
+    { sql: "INSERT INTO plants VALUES (?, ?, ?)", params: ["Oak; or 'ash' ?", 2000, null] },
+  );
+  expect(rowsChanged).toBe(3);
+  expect(await query(id, "SELECT *, typeof(height) AS kind FROM plants WHERE height > ? ORDER BY name", [2])).toEqual({
+    columns: ["name", "height", "note", "kind"],
+    rows: [
+      { ...rows[0], kind: "integer" },
+      { ...rows[1], kind: "real" },
+      { name: "Oak; or 'ash' ?", height: 2000, note: null, kind: "integer" },
+    ],
+  });
+  expect(await alice.call("read_artifact", { id })).toMatchObject({
+    kind: "research",
+    save: 1,
+    research: {
+      files: 0,
+      tables: [
+        {
+          name: "plants",
+          rows: 3,
+          columns: [
+            { name: "name", type: "TEXT" },
+            { name: "height", type: "" },
+            { name: "note", type: "" },
+          ],
+        },
+      ],
+    },
+  });
+});
+
+test("a change counts whole or not at all, and says why it didn't", async () => {
+  const id = await start();
+  await change(id, "CREATE TABLE plants (name TEXT PRIMARY KEY)", "INSERT INTO plants VALUES ('Fern')");
+  const failing = [
+    ["INSERT INTO plants VALUES ('Moss')", "INSERT INTO plants VALUES ('Fern')"],
+    ["DROP TABLE plants", "INSERT INTO nowhere VALUES (1)"],
+    ["DELETE FROM plants", "SELECT 1"],
+  ];
+  const said = [];
+  for (const sql of failing) {
+    said.push(await alice.refusal("change_research", { id, statements: sql.map((each) => ({ sql: each })) }));
+  }
+  expect(said[0]).toContain("UNIQUE constraint failed: plants.name");
+  expect(said[1]).toContain("no such table: nowhere");
+  expect(said[2]).toContain("Reading is for queries");
+  expect((await query(id, "SELECT name FROM plants")).rows).toEqual([{ name: "Fern" }]);
+});
+
+test("a trigger, a view and a quoted name all work, and mistakes are explained", async () => {
+  const id = await start();
+  await change(
+    id,
+    `CREATE TABLE "odd ""name;" (a INTEGER)`,
+    "CREATE TABLE log (said TEXT)",
+    `CREATE TRIGGER noted AFTER INSERT ON "odd ""name;" BEGIN INSERT INTO log VALUES ('added; ' || new.a); END;`,
+    `INSERT INTO "odd ""name;" VALUES (1) -- and; done?`,
+    "CREATE VIEW latest AS SELECT said FROM log",
+  );
+  expect((await query(id, "SELECT said FROM latest; ")).rows).toEqual([{ said: "added; 1" }]);
+  const { research } = await alice.call<{ research: { tables: ReadonlyArray<{ name: string; rows: number }> } }>(
+    "read_artifact",
+    { id },
+  );
+  expect(research.tables.map(({ name, rows }) => [name, rows])).toEqual([
+    ["latest", 1],
+    ["log", 1],
+    [`odd "name;`, 1],
+  ]);
+  expect(await refusedQuery(id, "SELECT ?", [])).toContain("has 1 ? marks, but params has 0 values");
+  expect(await refusedQuery(id, "SELECT :a", ["x"])).toContain("Mark each value with a plain ?");
+  expect(await refusedQuery(id, "SELECT 1 AS a, 2 AS a")).toContain("Two columns are called a");
+  expect(await refusedQuery(id, "SELECT nope FROM log")).toContain("no such column: nope");
+  expect(await refusedQuery(id, "SELECT 'open")).toContain("never closes");
+});
+
+test("a query stops at 1,000 rows or 1 MB, and says so", async () => {
+  const id = await start();
+  const upTo = (most: number, value = "n") =>
+    `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ${most}) SELECT ${value} AS v FROM c`;
+  const whole = await query(id, upTo(1000));
+  expect([whole.rows.length, whole.stoppedEarly]).toEqual([1000, undefined]);
+  const many = await query(id, upTo(1001));
+  expect([many.rows.length, many.stoppedEarly]).toEqual([1000, true]);
+  const long = await query(id, upTo(500, "printf('%.*c', 5000, 'x')"));
+  expect(long.stoppedEarly).toBe(true);
+  expect(long.rows.length).toBeGreaterThan(190);
+  expect(long.rows.length).toBeLessThan(201);
+});
+
+test("rows can come from a stored file, so an agent needn't write them out", async () => {
+  const id = await start();
+  const rows = Array.from({ length: 5000 }, (_, index) => ({ name: `Plant ${index}`, height: index }));
+  await upload(id, "imports/plants.json", JSON.stringify(rows));
+  await change(id, "CREATE TABLE plants (name TEXT, height INTEGER)");
+  const load = (file: string) => ({
+    sql: "INSERT INTO plants SELECT value ->> 'name', value ->> 'height' FROM json_each(?)",
+    params: [{ file }],
+  });
+  expect(await change(id, load("imports/plants.json"))).toEqual({ rowsChanged: 5000 });
+  await upload(id, "big.json", new Uint8Array(2_000_001));
+  await upload(id, "picture", new Uint8Array([137, 80, 78, 71, 255]));
+  for (const [file, why] of [
+    ["gone.json", "There is no gone.json"],
+    ["big.json", "Split it into smaller files"],
+    ["picture", "isn't text"],
+  ] as const) {
+    const said = await alice.refusal("change_research", { id, statements: [load(file)] });
+    expect(said).toContain("Nothing was changed");
+    expect(said).toContain(why);
+  }
+});
+
+test("files go straight in at their paths, keep their type and never touch the page", async () => {
+  const id = await start({ "index.html": "<h1>Garden</h1>" });
+  const sent = await upload(id, "sources/www.example.com/visit~8685594c925d", "<p>Hi", { "content-type": "text/html" });
+  expect(await sent.json()).toEqual({ path: "sources/www.example.com/visit~8685594c925d", size: 5, type: "text/html" });
+  const link = await linkFor(id);
+  for (const path of ["photos/oak%20street.png", "photos/elm.png", "raw"]) {
+    expect((await send(`${link}/${path}`, new Uint8Array(3), { "content-length": "3" })).status).toBe(200);
+  }
+  const { added } = await alice.call<{ added: unknown }>("add_research_files", {
+    id,
+    files: [{ path: "notes.md", text: "# Notes" }, { path: "visit", text: "<p>", type: "text/html" }],
+  });
+  expect(added).toEqual([
+    { path: "notes.md", size: 7, type: "text/markdown; charset=utf-8" },
+    { path: "visit", size: 3, type: "text/html" },
+  ]);
+  expect(await list(id)).toEqual({
+    folders: [
+      { path: "photos/", files: 2 },
+      { path: "sources/", files: 1 },
+    ],
+    files: [
+      { path: "notes.md", size: 7, type: "text/markdown; charset=utf-8" },
+      { path: "raw", size: 3, type: "application/octet-stream" },
+      { path: "visit", size: 3, type: "text/html" },
+    ],
+  });
+  expect(await alice.call("read_artifact", { id })).toMatchObject({
+    save: 1,
+    files: [{ path: "index.html" }, { path: "research.json" }],
+    research: { files: 6 },
+  });
+});
+
+test("an upload link takes files for one research only, and nothing else", async () => {
+  const [id, other] = [await start(), await start()];
+  const link = await linkFor(id);
+  const one = { "content-length": "1" };
+  expect((await send(`${link.replace(id, other)}/a.txt`, new Uint8Array(1), one)).status).toBe(403);
+  expect((await app.fetch(new Request(`${link}/a.txt`))).status).toBe(405);
+  expect((await send(`${link}/a.txt`, new Uint8Array(1), { "content-length": String(90 * MB + 1) })).status).toBe(413);
+  expect((await app.fetch(new Request(`${link}/a.txt`, { method: "PUT" }))).status).toBe(411);
+  for (const path of ["", "../a.txt", "a%2F..%2Fb.txt", "a//b.txt", "_research/a.txt", "50%25.txt"]) {
+    expect((await send(`${link}/${path}`, new Uint8Array(1), one)).status, path).toBeGreaterThanOrEqual(400);
+  }
+  const { contentUrl } = await (await api(id)).json<{ contentUrl: string }>();
+  expect((await send(`${contentUrl}_research/files/a.txt`, new Uint8Array(1), one)).status).toBe(405);
+  expect(await list(id)).toEqual({ folders: [], files: [] });
+});
+
+test("a folder with many files comes in pages, and search looks inside every folder", async () => {
+  const id = await start();
+  const files = Array.from({ length: 130 }, (_, index) => ({ path: `a/n${String(index).padStart(3, "0")}.txt`, text: "" }));
+  await alice.call("add_research_files", { id, files });
+  await alice.call("add_research_files", {
+    id,
+    files: ["a/deep/Oak.txt", "ab/oak.txt", "a%", "oak"].filter((path) => path !== "a%").map((path) => ({ path, text: "x" })),
+  });
+  const first = await list(id, { folder: "a" });
+  expect([first.folders, first.files.length]).toEqual([[{ path: "a/deep/", files: 1 }], 99]);
+  const rest = await list(id, { folder: "a/", after: first.next! });
+  expect([rest.files.length, rest.next]).toEqual([31, undefined]);
+  expect(new Set([...first.files, ...rest.files].map(({ path }) => path)).size).toBe(130);
+  const found = async (wanted: Record<string, string>) => (await list(id, wanted)).files.map(({ path }) => path);
+  expect(await found({ search: "OAK" })).toEqual(["a/deep/Oak.txt", "ab/oak.txt", "oak"]);
+  expect(await found({ search: "oak", folder: "a" })).toEqual(["a/deep/Oak.txt"]);
+  expect(await found({ search: "%" })).toEqual([]);
+});
+
+test("a long text file reads in parts that join up, and anything else gets a link", async () => {
+  const id = await start();
+  const text = "é🌿a".repeat(20_000);
+  await upload(id, "long.txt", text);
+  let read = "";
+  let from: number | undefined = 0;
+  let parts = 0;
+  while (from !== undefined) {
+    const part: { text: string; next?: number } = await alice.call("read_research_file", { id, path: "long.txt", from });
+    read += part.text;
+    from = part.next;
+    parts += 1;
+  }
+  expect([read === text, parts]).toEqual([true, 2]);
+  expect(await alice.refusal("read_research_file", { id, path: "long.txt", from: 9e6 })).toContain("no more of it");
+  const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
+  await upload(id, "photos/a b.png", bytes);
+  const picture = await alice.call<{ text?: string; link: string }>("read_research_file", { id, path: "photos/a b.png" });
+  expect(picture).toMatchObject({ size: 6, type: "image/png" });
+  expect(picture.text).toBeUndefined();
+  const whole = await app.fetch(new Request(picture.link));
+  expect(whole.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''a%20b.png");
+  expect(await whole.bytes()).toEqual(bytes);
+  await upload(id, "empty.txt", "");
+  expect(await alice.call("read_research_file", { id, path: "empty.txt" })).toMatchObject({ text: "", size: 0 });
+  expect(await alice.refusal("read_research_file", { id, path: "gone" })).toContain("There is no gone");
+});
+
+test("stored files can't run script, and only safe ones open in place", async () => {
+  const id = await start();
+  const cases = [
+    ["photo.png", undefined, "inline", "image/png"],
+    ["paper.pdf", undefined, "inline", "application/pdf"],
+    ["notes.txt", undefined, "inline", "text/plain; charset=utf-8"],
+    ["sound", "audio/mpeg", "inline", "audio/mpeg"],
+    ["film.mp4", undefined, "inline", "video/mp4"],
+    ["page.html", undefined, "attachment", "text/html; charset=utf-8"],
+    ["no-ending", "text/html", "attachment", "text/html"],
+    ["also", "application/xhtml+xml", "attachment", "application/xhtml+xml"],
+    ["logo.svg", undefined, "attachment", "image/svg+xml"],
+    ["code.js", undefined, "attachment", "text/plain; charset=utf-8"],
+    ["sly", "text/ecmascript", "attachment", "text/plain; charset=utf-8"],
+    ["zip", undefined, "attachment", "application/octet-stream"],
+  ] as const;
+  for (const [path, type, disposition, served] of cases) {
+    await upload(id, path, "x", type === undefined ? {} : { "content-type": type });
+    const { headers } = await open(id, path);
+    expect([path, headers.get("content-disposition")?.split(";")[0], headers.get("content-type")]).toEqual([
+      path,
+      disposition,
+      served,
+    ]);
+    expect(headers.get("x-content-type-options")).toBe("nosniff");
+    const policy = headers.get("content-security-policy");
+    expect(policy).toMatch(path === "paper.pdf" ? /^script-src 'none'$/ : /^default-src 'none';.*; sandbox$/);
+  }
+  const asText = await open(id, "page.html?text");
+  expect([asText.headers.get("content-type"), asText.headers.get("content-disposition")]).toEqual([
+    "text/plain; charset=utf-8",
+    "inline; filename*=UTF-8''page.html",
+  ]);
+  expect((await open(id, "zip?text")).headers.get("content-disposition")).toContain("attachment");
+  expect((await open(id, "photo.png?download")).headers.get("content-disposition")).toContain("attachment");
+});
+
+test("a recording can be played from the middle", async () => {
+  const id = await start();
+  await upload(id, "talk.mp3", "0123456789");
+  const cases = [
+    ["bytes=2-4", 206, "234", "bytes 2-4/10"],
+    ["bytes=7-", 206, "789", "bytes 7-9/10"],
+    ["bytes=-2", 206, "89", "bytes 8-9/10"],
+    ["bytes=0-99", 206, "0123456789", "bytes 0-9/10"],
+    ["bytes=99-", 200, "0123456789", null],
+    ["lines=1-2", 200, "0123456789", null],
+  ] as const;
+  for (const [range, status, body, where] of cases) {
+    const part = await open(id, "talk.mp3", { range });
+    expect([range, part.status, await part.text(), part.headers.get("content-range")]).toEqual([
+      range,
+      status,
+      body,
+      where,
+    ]);
+    expect(part.headers.get("content-length")).toBe(String(body.length));
+  }
+  const etag = (await open(id, "talk.mp3")).headers.get("etag")!;
+  expect((await open(id, "talk.mp3", { "if-none-match": etag })).status).toBe(304);
+});
+
+test("replaced and deleted files are cleaned up, and nothing else is", async () => {
+  const id = await start();
+  const before = await storedKeys();
+  for (const text of ["one", "two"]) await upload(id, "a.txt", text);
+  for (const path of ["b/1.txt", "b/2.txt", "bb.txt"]) await upload(id, path, path);
+  await sweepLater();
+  expect((await storedKeys()).filter((key) => !before.includes(key))).toHaveLength(4);
+  expect(await (await open(id, "a.txt")).text()).toBe("two");
+  expect(await alice.call("delete_research_files", { id, paths: ["b/", "nope", "a.txt"] })).toEqual({
+    deleted: 3,
+    missing: ["nope"],
+  });
+  await sweepLater();
+  expect((await storedKeys()).filter((key) => !before.includes(key))).toHaveLength(1);
+  expect(await (await open(id, "bb.txt")).text()).toBe("bb.txt");
+});
+
+test("deleting research erases its database and files, and a late write can't bring them back", async () => {
+  const before = await storedKeys();
+  const id = await start();
+  await change(id, "CREATE TABLE plants (name TEXT)");
+  await upload(id, "a.txt", "a");
+  const link = await linkFor(id);
+  const { readable, writable } = new FixedLengthStream(4);
+  const late = send(`${link}/late.txt`, readable, { "content-length": "4" });
+  const writer = writable.getWriter();
+  await writer.write(new Uint8Array(2));
+  await alice.call("delete_artifact", { id });
+  await writer.write(new Uint8Array(2));
+  await writer.close();
+  expect((await late).status).toBe(404);
+
+  const database = env.RESEARCH.getByName(id);
+  expect(await database.change([{ sql: "CREATE TABLE plants (name TEXT)", params: [] }])).toEqual({
+    ok: false,
+    message: "This research was deleted.",
+  });
+  expect(await database.query({ sql: "SELECT 1", params: [] })).toMatchObject({ ok: false });
+  expect(await alice.refusal("query_research", { id, sql: "SELECT 1" })).toContain("There is no artifact");
+  expect((await upload2(link)).status).toBe(404);
+  await sweepLater();
+  expect((await storedKeys()).filter((key) => !before.includes(key))).toEqual([]);
+  expect(await waiting()).toBe(0);
+});
+
+const upload2 = (link: string) => send(`${link}/b.txt`, new Uint8Array(1), { "content-length": "1" });
+
+const waiting = () => env.DB.prepare("SELECT count(*) AS n FROM databases_to_erase").first<number>("n");
+
+test("a database that couldn't be erased the first time is erased by the clean-up", async () => {
+  const id = await start();
+  await change(id, "CREATE TABLE plants (name TEXT)");
+  const down = appWith({
+    getByName: () => ({ erase: () => Promise.reject(new Error("Down")) }),
+  } as unknown as Databases);
+  await down.alice.call("delete_artifact", { id });
+  await down.app.sweep();
+  expect(await waiting()).toBe(1);
+  expect(await env.RESEARCH.getByName(id).tables()).toMatchObject({ ok: true, value: [{ name: "plants" }] });
+  await app.sweep();
+  expect(await waiting()).toBe(0);
+  expect(await env.RESEARCH.getByName(id).tables()).toMatchObject({ ok: false });
+});
+
+test("an answer that never came is never reported as saved or lost", async () => {
+  const id = await start();
+  const { alice: unlucky } = appWith({
+    getByName: () => ({ change: () => Promise.reject(new Error("Reset")) }),
+  } as unknown as Databases);
+  const said = await unlucky.refusal("change_research", { id, statements: [{ sql: "CREATE TABLE a (b)" }] });
+  expect(said).toContain("may or may not have been saved");
+});
+
+test("research can hold a page that comes and goes, but never turns into something else", async () => {
+  const id = await start();
+  expect(await alice.refusal("look_at_artifact", { id })).toContain("has no page yet");
+  const save = (basedOn: number, args: Record<string, unknown>) => ({ id, basedOn, ...args });
+  await alice.call("update_artifact", save(1, { files: [{ path: "index.html", text: "<h1>Hi</h1>" }] }));
+  await alice.call("update_artifact", save(2, { remove: ["index.html"] }));
+  expect(await alice.refusal("update_artifact", save(3, { remove: ["research.json"] }))).toContain("can't be removed");
+  for (const path of ["deck.json", "doc.md"]) {
+    expect(await alice.refusal("update_artifact", save(3, { files: [{ path, text: "" }] }))).toContain("stays research");
+  }
+  const files = [
+    { path: "research.json", text: "{}" },
+    { path: "deck.json", text: "{}" },
+  ];
+  expect(await alice.refusal("create_artifact", { title: "Both", files })).toContain("exactly one main file");
+  const page = await alice.create("Page", { "index.html": "<h1>Hi</h1>" });
+  expect(await alice.refusal("update_artifact", { id: page.id, basedOn: 1, remove: ["index.html"] })).toContain(
+    "can't be removed",
+  );
+  expect(
+    await alice.refusal("update_artifact", { id: page.id, basedOn: 1, files: [{ path: "research.json", text: "{}" }] }),
+  ).toContain("stays page");
+});
+
+test("research can't be copied, and the app and the tool both say why", async () => {
+  const id = await start({ "index.html": "<h1>Garden</h1>" });
+  expect(await alice.refusal("copy_artifact", { id, title: "Copy" })).toContain("can't be copied yet, because");
+  const refused = await api(`${id}/copy`, { method: "POST" });
+  expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining("can't be copied yet, because")]);
+});
+
+test("research needs its own page before it can be public, and a person sees what they'd share", async () => {
+  const id = await start();
+  const turnOn = () =>
+    api(`${id}/public`, { method: "PUT", headers: { "content-type": "application/json" }, body: '{"isPublic":true}' });
+  const refused = await turnOn();
+  expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining("needs its own page")]);
+  await change(id, "CREATE TABLE plants (name TEXT, height INTEGER, cost REAL)");
+  await alice.call("add_research_files", { id, files: [{ path: "photos/a", text: "" }, { path: "photos/b/c", text: "" }] });
+  const saved = await alice.call<{ problems: ReadonlyArray<string> }>("update_artifact", {
+    id,
+    basedOn: 1,
+    files: [
+      { path: "index.html", text: '<img src="_research/files/photos/a"><img src="gone.png">' },
+      {
+        path: "public.json",
+        text: JSON.stringify({
+          queries: {
+            "tall": "SELECT name, height AS 'how tall?' FROM plants WHERE height > ?",
+            "wrong": "SELECT nope FROM plants",
+            "writes": "DELETE FROM plants",
+          },
+          files: ["photos/", "plan.pdf"],
+        }),
+      },
+    ],
+  });
+  expect(saved.problems).toEqual([
+    "index.html uses gone.png, which isn't saved in this artifact.",
+    "public.json: wrong doesn't work. The database said: no such column: nope at offset 7",
+    expect.stringContaining("public.json: writes doesn't work. A query can only read"),
+  ]);
+  expect(await (await api(`${id}/research/sharing`)).json()).toMatchObject({
+    hasPage: true,
+    queries: [{ name: "tall", columns: ["name", "how tall?"] }],
+    files: [
+      { path: "photos", files: 2 },
+      { path: "plan.pdf", files: 0 },
+    ],
+  });
+  expect((await turnOn()).status).toBe(200);
+  const broken = await alice.call<{ problems: ReadonlyArray<string> }>("update_artifact", {
+    id,
+    basedOn: 2,
+    files: [{ path: "public.json", text: '{"queries":{"by town":"SELECT 1"}}' }],
+  });
+  expect(broken.problems.join()).toContain(`"by town" can't name a query`);
+});
+
+test("people look through rows a page at a time and read a long value in full", async () => {
+  const id = await start();
+  await change(
+    id,
+    "CREATE TABLE notes (n INTEGER, body TEXT, raw BLOB)",
+    `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 60)
+     INSERT INTO notes SELECT n, printf('%.*c', 5000, 'x'), x'00ff' FROM c`,
+  );
+  interface Page {
+    readonly rows: ReadonlyArray<ReadonlyArray<unknown>>;
+    readonly hasMore: boolean;
+  }
+  const page = async (from: number) =>
+    (await api(`${id}/research/page?table=notes&from=${from}`)).json<Page>();
+  const [first, second] = [await page(0), await page(50)];
+  expect([first.rows.length, first.hasMore, second.rows.length, second.hasMore]).toEqual([50, true, 10, false]);
+  expect(first.rows[0]).toEqual([1, `${"x".repeat(200)}…`, "(2 bytes)"]);
+  expect(await (await api(`${id}/research/row?table=notes&at=59`)).json()).toEqual([60, "x".repeat(5000), "AP8="]);
+  for (const table of ["nope", "notes; DROP TABLE notes", 'notes" WHERE 0 --']) {
+    expect((await api(`${id}/research/page?table=${encodeURIComponent(table)}&from=0`)).status).toBe(400);
+  }
+});
+
+test("search finds research by its page and title, never by its rows", async () => {
+  const id = await start({ "index.html": "<h1>Zinnia beds</h1>" });
+  await change(id, "CREATE TABLE quagga (word TEXT)", "INSERT INTO quagga VALUES ('xylophone')");
+  await alice.call("add_research_files", { id, files: [{ path: "vuvuzela.txt", text: "kazoo" }] });
+  const found = async (words: string) =>
+    (await alice.call<{ artifacts: ReadonlyArray<{ id: string }> }>("search_artifacts", { words })).artifacts.map(
+      (artifact) => artifact.id,
+    );
+  expect(await found("zinnia")).toEqual([id]);
+  for (const words of ["xylophone", "quagga", "vuvuzela", "kazoo"]) expect(await found(words)).toEqual([]);
+});

@@ -11,6 +11,7 @@ import {
   WordsNotFound,
 } from "./artifacts/model.ts";
 import { Anchor, InvalidComment, Thread, ThreadNotFound } from "./comments/model.ts";
+import { Contents, Folder, Page, ResearchRefused, Sharing, Value } from "./research/model.ts";
 import { Excerpt } from "./search/model.ts";
 
 export class Viewer extends Context.Service<Viewer, { readonly author: string; readonly throughAgent: boolean }>()(
@@ -30,6 +31,8 @@ export class ForeignOrigin extends Schema.TaggedError<ForeignOrigin>()("ForeignO
 export class SignedIn extends HttpApiMiddleware.Service<SignedIn, { provides: Viewer }>()("artifax/api/SignedIn", {
   error: [NotSignedIn, SignInUnavailable, ForeignOrigin],
 }) {}
+
+const Place = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
 class ArtifactsApi extends HttpApiGroup.make("artifacts")
   .add(
@@ -54,7 +57,7 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
     HttpApiEndpoint.post("copy", "/artifacts/:id/copy", {
       params: { id: Schema.String },
       success: Artifact,
-      error: ArtifactNotFound,
+      error: [ArtifactNotFound, InvalidSave],
     }),
     HttpApiEndpoint.put("rename", "/artifacts/:id/title", {
       params: { id: Schema.String },
@@ -66,7 +69,7 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       params: { id: Schema.String },
       payload: Schema.Struct({ isPublic: Schema.Boolean }),
       success: Schema.Struct({ publicLink: Schema.NullOr(Schema.String) }),
-      error: ArtifactNotFound,
+      error: [ArtifactNotFound, InvalidSave],
     }),
     HttpApiEndpoint.put("setPinned", "/artifacts/:id/pinned", {
       params: { id: Schema.String },
@@ -98,6 +101,34 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
       success: Schema.Struct({ path: Schema.String, artifact: Artifact }),
       error: [ArtifactNotFound, InvalidSave, Busy],
+    }),
+    HttpApiEndpoint.get("research", "/artifacts/:id/research", {
+      params: { id: Schema.String },
+      success: Contents,
+      error: [ArtifactNotFound, ResearchRefused],
+    }),
+    HttpApiEndpoint.get("researchPage", "/artifacts/:id/research/page", {
+      params: { id: Schema.String },
+      query: { table: Schema.String, from: Place },
+      success: Page,
+      error: [ArtifactNotFound, ResearchRefused],
+    }),
+    HttpApiEndpoint.get("researchRow", "/artifacts/:id/research/row", {
+      params: { id: Schema.String },
+      query: { table: Schema.String, at: Place },
+      success: Schema.Array(Value),
+      error: [ArtifactNotFound, ResearchRefused],
+    }),
+    HttpApiEndpoint.get("researchFiles", "/artifacts/:id/research/files", {
+      params: { id: Schema.String },
+      query: { folder: Schema.String, search: Schema.String, after: Schema.String },
+      success: Folder,
+      error: [ArtifactNotFound, ResearchRefused],
+    }),
+    HttpApiEndpoint.get("researchSharing", "/artifacts/:id/research/sharing", {
+      params: { id: Schema.String },
+      success: Sharing,
+      error: [ArtifactNotFound, ResearchRefused],
     }),
     HttpApiEndpoint.get("threads", "/artifacts/:id/threads", {
       params: { id: Schema.String },

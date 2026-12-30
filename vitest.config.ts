@@ -7,11 +7,13 @@ export default defineConfig({
       {
         plugins: [
           cloudflareTest(async () => ({
+            main: "src/research/database.ts",
             miniflare: {
               compatibilityDate: "2026-12-01",
               compatibilityFlags: ["nodejs_compat"],
               d1Databases: ["DB", "BEFORE_SEARCH"],
               r2Buckets: ["FILES"],
+              durableObjects: { RESEARCH: { className: "ResearchDatabase", useSQLite: true } },
               bindings: { MIGRATIONS: await readD1Migrations("migrations") },
             },
           })),

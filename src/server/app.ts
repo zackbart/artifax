@@ -7,6 +7,8 @@ import { sweepExpiredFiles } from "../artifacts/sweep.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { CommentStore } from "../comments/store.ts";
 import { PUT_IN_PAGES } from "../kinds/index.ts";
+import { ResearchFiles } from "../research/store.ts";
+import { type Databases, eraseDeletedDatabases } from "../research/sweep.ts";
 import { SearchStore } from "../search/store.ts";
 import { agentLayer } from "./agent.ts";
 import type { Browser } from "./camera.ts";
@@ -14,11 +16,13 @@ import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
 import { Hq } from "./hq.ts";
 import type { Identify } from "./identity.ts";
+import { Research } from "./research.ts";
 import { Search } from "./search.ts";
 
 export interface AppOptions {
   readonly db: D1Database;
   readonly files: R2Bucket;
+  readonly research: Databases;
   readonly assets: Fetcher;
   readonly browser: Browser;
   readonly appOrigin: string;
@@ -60,9 +64,12 @@ export const createApp = (options: AppOptions) => {
     ArtifactStore.layer(options.db, options.files),
     CommentStore.layer(options.db),
     SearchStore.layer(options.db),
+    ResearchFiles.layer(options.db, options.files),
   );
+  const eraseDeleted = eraseDeletedDatabases(options.db, options.research);
   const services = Hq.layer(options).pipe(
     Layer.provideMerge(Layer.merge(Content.layer(options), Search.layer)),
+    Layer.provideMerge(Research.layer(options.research)),
     Layer.provideMerge(store),
   );
   const runtime = ManagedRuntime.make(services);
@@ -75,7 +82,7 @@ export const createApp = (options: AppOptions) => {
     ),
   );
   const agent = HttpRouter.toWebHandler(
-    agentLayer(options).pipe(Layer.provide(services), Layer.provide(HttpServer.layerServices)),
+    agentLayer({ ...options, eraseDeleted }).pipe(Layer.provide(services), Layer.provide(HttpServer.layerServices)),
   );
   const contentHost = new URL(options.contentOrigin).host;
   const appHost = new URL(options.appOrigin).host;
@@ -105,7 +112,10 @@ export const createApp = (options: AppOptions) => {
       agent.handler(request, Context.make(Viewer, { author, throughAgent: true })),
     hq: async (request: Request, author: string): Promise<Response> =>
       withHeaders(await runtime.runPromise(Hq.pipe(Effect.flatMap((hq) => hq.respond(request, author)))), NEVER_A_PAGE),
-    sweep: () => runtime.runPromise(sweepExpiredFiles(options.db, options.files)),
+    sweep: async () => {
+      await runtime.runPromise(eraseDeleted);
+      return runtime.runPromise(sweepExpiredFiles(options.db, options.files));
+    },
     catchUpSearch: () => runtime.runPromise(Search.pipe(Effect.flatMap((search) => search.catchUp()))),
   };
 };

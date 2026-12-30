@@ -1,11 +1,15 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { Databases } from "../research/sweep.ts";
 import { AGENT_PATH } from "./agent.ts";
 import { createApp } from "./app.ts";
 import { accessIdentity, type Identify, personOrAgentIdentity } from "./identity.ts";
 
+export { ResearchDatabase } from "../research/database.ts";
+
 export interface Env {
   readonly DB: D1Database;
   readonly FILES: R2Bucket;
+  readonly RESEARCH: Databases;
   readonly ASSETS: Fetcher;
   readonly BROWSER: Fetcher;
   readonly APP_ORIGIN: string;
@@ -25,6 +29,7 @@ const appFor = (env: Env) =>
   (app ??= createApp({
     db: env.DB,
     files: env.FILES,
+    research: env.RESEARCH,
     assets: env.ASSETS,
     browser: env.BROWSER,
     appOrigin: env.APP_ORIGIN,

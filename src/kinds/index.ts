@@ -4,6 +4,7 @@ import { brand } from "./brand/kind.ts";
 import { doc } from "./doc/kind.ts";
 import type { Kind } from "./kind.ts";
 import { page } from "./page.ts";
+import { research } from "./research/kind.ts";
 import { slides } from "./slides/kind.ts";
 
 export const KINDS: Record<MainFile, Kind> = {
@@ -12,6 +13,7 @@ export const KINDS: Record<MainFile, Kind> = {
   "brand.json": brand,
   "board.json": board,
   "doc.md": doc,
+  "research.json": research,
 };
 
 const ALL = Object.values(KINDS);

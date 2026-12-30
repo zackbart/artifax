@@ -6,6 +6,7 @@ export const APP = "https://pages.example.com";
 export const options: AppOptions = {
   db: env.DB,
   files: env.FILES,
+  research: env.RESEARCH,
   assets: { fetch: async () => new Response("") } as unknown as Fetcher,
   browser: { fetch: async () => new Response("Too many browsers", { status: 429 }) },
   appOrigin: APP,
