@@ -1,11 +1,14 @@
 import type { Words } from "../artifacts/model.ts";
-import type { FromPage, Place, Rect } from "../bridge/messages.ts";
+import type { DocState, FromPage, Place, Rect } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
 
 type Fields = Record<string, unknown>;
 
 const MOST_PLACES = 1_000;
 const LONGEST_WORDS = 100_000;
+const LONGEST_DOC = 5_000_000;
+const BIGGEST_PICTURE = 25 * 1024 * 1024;
+const DOC_STATES: ReadonlyArray<unknown> = ["saved", "saving", "failed"] satisfies ReadonlyArray<DocState>;
 
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
 
@@ -48,6 +51,19 @@ const isAnchor = (value: unknown): value is Anchor =>
   isAround(value["around"]) &&
   (value["width"] === undefined || (isCount(value["width"]) && value["width"] !== 0));
 
+const isDocState = (value: unknown): value is DocState => DOC_STATES.includes(value);
+
+const readFromDoc = (data: Fields): FromPage | undefined => {
+  const { artifax, was, now, title, name, bytes, state } = data;
+  if (artifax === "saveDoc" && isText(was, LONGEST_DOC) && isText(now, LONGEST_DOC)) return { artifax, was, now };
+  if (artifax === "renameDoc" && isText(title, 200)) return { artifax, title };
+  if (artifax === "docState" && isDocState(state)) return { artifax, state };
+  if (artifax === "addPicture" && isText(name, 255) && bytes instanceof ArrayBuffer) {
+    return bytes.byteLength <= BIGGEST_PICTURE ? { artifax, name, bytes } : undefined;
+  }
+  return undefined;
+};
+
 export const readFromPage = (data: unknown): FromPage | undefined => {
   if (!isFields(data)) return undefined;
   const { artifax, page, parts, spot, places, inFrames, rect, anchor, words, shown } = data;
@@ -60,5 +76,5 @@ export const readFromPage = (data: unknown): FromPage | undefined => {
   if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {
     return { artifax, places, inFrames: inFrames === true };
   }
-  return undefined;
+  return readFromDoc(data);
 };

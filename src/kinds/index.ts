@@ -1,6 +1,7 @@
 import type { MainFile } from "../artifacts/main-file.ts";
 import { board } from "./board/kind.ts";
 import { brand } from "./brand/kind.ts";
+import { doc } from "./doc/kind.ts";
 import type { Kind } from "./kind.ts";
 import { page } from "./page.ts";
 import { slides } from "./slides/kind.ts";
@@ -10,6 +11,7 @@ export const KINDS: Record<MainFile, Kind> = {
   "deck.json": slides,
   "brand.json": brand,
   "board.json": board,
+  "doc.md": doc,
 };
 
 const ALL = Object.values(KINDS);

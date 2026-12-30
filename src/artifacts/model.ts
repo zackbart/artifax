@@ -90,6 +90,8 @@ export class InvalidSave extends Schema.TaggedError<InvalidSave>()(
 
 export class WordsNotFound extends Schema.TaggedError<WordsNotFound>()("WordsNotFound", {}, { httpApiStatus: 409 }) {}
 
+export class EditRefused extends Schema.TaggedError<EditRefused>()("EditRefused", { message: Schema.String }) {}
+
 export class UploadExpired extends Schema.TaggedError<UploadExpired>()("UploadExpired", {}) {
   override get message() {
     return "Nothing was saved. An upload is unknown, already used or more than an hour old. Upload the file again.";

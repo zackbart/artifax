@@ -47,6 +47,7 @@ export interface Kind {
   readonly isFragment: (path: string) => boolean;
   readonly isHidden: (path: string, main: string) => boolean;
   readonly scriptInFramedPages?: string;
+  readonly editor?: string;
   readonly view: (opened: Opened, wanted: Wanted) => View;
   readonly problems: (opened: Opened) => Promise<ReadonlyArray<string>>;
 }

@@ -4,6 +4,7 @@ import { Viewer } from "../api.ts";
 import {
   type Artifact,
   ArtifactNotFound,
+  EditRefused,
   FileNotFound,
   InvalidSave,
   MAX_FILE_BYTES,
@@ -18,6 +19,7 @@ import { CommentStore } from "../comments/store.ts";
 import { type Browser, takePictures } from "./camera.ts";
 import { Content } from "./content.ts";
 import { openFile } from "./open-file.ts";
+import { rewriteIn } from "./rewrite.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
 
@@ -25,13 +27,15 @@ export const AGENT_PATH = "/agent/mcp";
 
 const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).join(", or ");
 
-const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
+const INSTRUCTIONS = `artifax keeps web pages, docs and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
 A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with list_artifacts, read brand.json and brand.css, which artifax makes from it, and follow them. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
 
 After creating or updating one, fix anything listed in problems, look at it with look_at_artifact if its looks changed, then give the person its link.`;
 
 const FILES = `Each file is a relative path with its text, an upload from create_upload_link, or the artifact to copy it from. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
+
+const MOST_EDITS = 50;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
 const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
@@ -102,7 +106,7 @@ const ReadArtifact = Tool.make("read_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const CreateArtifact = Tool.make("create_artifact", {
-  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. Send exactly one main file: ${EVERY_KIND}.\n\n${FILES}\n\n${GUIDES}`,
+  description: `Save something new and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. Send exactly one main file: ${EVERY_KIND}.\n\n${FILES}\n\n${GUIDES}`,
   parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
   success: Saved,
   failure: Schema.Union([InvalidSave, UploadExpired, ArtifactNotFound]),
@@ -123,7 +127,7 @@ const CopyArtifact = Tool.make("copy_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const UpdateArtifact = Tool.make("update_artifact", {
-  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. ${FILES}`,
+  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. To change a few words, or anything in a doc people write in, use edit_artifact. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. ${FILES}`,
   parameters: Schema.Struct({
     id: Id,
     basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
@@ -133,6 +137,28 @@ const UpdateArtifact = Tool.make("update_artifact", {
   }),
   success: Saved,
   failure: Schema.Union([ArtifactNotFound, SaveConflict, InvalidSave, UploadExpired]),
+  dependencies: [Viewer],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false);
+
+const EditArtifact = Tool.make("edit_artifact", {
+  description:
+    "Change a few words in one file and leave the rest, without sending the whole file. This is the safest way to change a doc, because people may be writing in it right now and what they wrote stays. Every find has to be in the file exactly once, letter for letter. If one isn't, nothing is saved.",
+  parameters: Schema.Struct({
+    id: Id,
+    path: Path,
+    edits: Schema.Array(
+      Schema.Struct({
+        find: Schema.String.check(Schema.isMinLength(1)).annotate({
+          description: "The exact text to replace, with enough around it to be the only one",
+        }),
+        replace: Schema.String.annotate({ description: "What goes there instead. Repeat what you want to keep." }),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(MOST_EDITS)),
+  }),
+  success: Saved,
+  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText, EditRefused, InvalidSave, UploadExpired]),
   dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
@@ -225,12 +251,33 @@ const ReplyToComment = Tool.make("reply_to_comment", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
+const MOST_SHOWN = 80;
+
+const edited =
+  (path: string, edits: ReadonlyArray<{ readonly find: string; readonly replace: string }>) => (text: string) =>
+    Effect.reduce(
+      edits,
+      () => text,
+      (current, { find, replace }) => {
+        const times = current.split(find).length - 1;
+        if (times === 1) return Effect.succeed(current.replace(find, () => replace));
+        const said = JSON.stringify(find.length > MOST_SHOWN ? `${find.slice(0, MOST_SHOWN)}…` : find);
+        return new EditRefused({
+          message:
+            times === 0
+              ? `Nothing was saved. ${path} doesn't have ${said}. It may have changed, so read it again and copy the text exactly.`
+              : `Nothing was saved. ${path} has ${said} ${times} times. Include more of what's around the one you mean.`,
+        });
+      },
+    );
+
 const Tools = Toolkit.make(
   ListArtifacts,
   ReadArtifact,
   CreateArtifact,
   CopyArtifact,
   UpdateArtifact,
+  EditArtifact,
   LookAtArtifact,
   DeleteArtifact,
   CreateUploadLink,
@@ -282,6 +329,7 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
 
       const oneAtATime = yield* Semaphore.make(1);
       const open = openFile(store);
+      const rewrite = rewriteIn(store);
       const copyFile = ({ path, from, file = path }: { path: string; from: string; file?: string }) =>
         open(from, file).pipe(
           Effect.flatMap(({ body }) => Effect.promise(() => new Response(body).bytes())),
@@ -389,6 +437,16 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
             return yield* saved(artifact, files);
           },
           Effect.catchTag("StorageFailure", Effect.die),
+        ),
+        edit_artifact: Effect.fnUntraced(
+          function* ({ id, path, edits }) {
+            const { author } = yield* Viewer;
+            yield* store.get(id);
+            yield* readText(id, path);
+            const artifact = yield* rewrite({ id, path, by: author, change: edited(path, edits) });
+            return yield* saved(artifact, [{ path }]);
+          },
+          Effect.catchTags({ StorageFailure: Effect.die, SaveConflict: Effect.die }),
         ),
         look_at_artifact: Effect.fnUntraced(
           function* ({ id, from = 0, ...wanted }) {

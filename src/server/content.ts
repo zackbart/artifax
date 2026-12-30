@@ -62,8 +62,11 @@ const HTML = TYPES["html"];
 
 type Insert = (content: string, options: { readonly html: true }) => unknown;
 
-const withScripts = (page: Response, paths: ReadonlyArray<string>) => {
-  const scripts = paths.map((path) => `<script src="${path}"></script>`).join("");
+const scriptAt = (path: string) => `<script src="${path}"></script>`;
+const scriptLater = (path: string) => `<script defer src="${path}"></script>`;
+
+const withScripts = (page: Response, all: ReadonlyArray<string>) => {
+  const scripts = all.join("");
   let isIn = false;
   const putBefore = (place: { readonly tagName: string; before: Insert; prepend: Insert }) => {
     if (isIn || place.tagName === "html") return;
@@ -193,7 +196,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
 
     return yield* open(artifactId, path.value).pipe(
       Effect.map(({ etag, body, main }) => {
-        const { scriptInFramedPages: framed } = KINDS[main];
+        const { scriptInFramedPages: framed, editor } = KINDS[main];
         const isFramed = framed !== undefined && path.value !== ENTRY_PATH;
         const type = typeOf(path.value);
         const headers = new Headers({
@@ -211,7 +214,12 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         }
         if (request.method === "HEAD") return new Response(null, { headers });
         const file = new Response(body, { headers });
-        const scripts = [...(reader === "team" ? [BRIDGE_PATH] : []), ...(isFramed ? [framed] : [])];
+        const isEditable = editor !== undefined && path.value === ENTRY_PATH;
+        const scripts = [
+          ...(reader === "team" ? [scriptAt(BRIDGE_PATH)] : []),
+          ...(reader === "team" && isEditable ? [scriptLater(editor)] : []),
+          ...(isFramed ? [scriptAt(framed)] : []),
+        ];
         return type === HTML && scripts.length > 0 ? withScripts(file, scripts) : file;
       }),
       Effect.catchTags({

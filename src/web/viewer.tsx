@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
@@ -14,10 +14,12 @@ import { Menu } from "./ui/menu.tsx";
 import { Outline } from "./ui/outline.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
 import { addressOf, useComments } from "./use-comments.ts";
+import { useDoc } from "./use-doc.ts";
 import { usePresenting } from "./use-presenting.ts";
 import { useWriting } from "./use-writing.ts";
 
 const CHECK_EVERY_MS = 4_000;
+const NOT_YET_SAVED = { saving: "Saving…", failed: "Not saved yet. Trying again." };
 
 export function Viewer({ id }: { readonly id: string }) {
   const client = useQueryClient();
@@ -57,6 +59,7 @@ export function Viewer({ id }: { readonly id: string }) {
     setShown(current);
   };
   const writing = useWriting(id, frame, { page, paused: show.presenting, onSaved: showSaved });
+  const doc = useDoc(id, frame, { shown, page, onSaved: showSaved });
   const isDeck = shown?.main === "deck.json";
   const keepsItsPlace = isDeck || shown?.main === "board.json";
   const isBusy =
@@ -73,7 +76,15 @@ export function Viewer({ id }: { readonly id: string }) {
           : artifact.contentUrl + page.spot.current,
     });
   };
-  if (latest.data !== undefined && latest.data.save > (shown?.save ?? 0) && !isBusy) open(latest.data);
+  const isNewer = latest.data !== undefined && latest.data.save > (shown?.save ?? 0);
+  if (isNewer && !isBusy && !doc.isDoc) open(latest.data);
+
+  if (isNewer && doc.isDoc) setShown(latest.data);
+  const latestSave = latest.data?.save;
+  const tellDoc = useEffectEvent(() => {
+    if (latest.data !== undefined) doc.tellChanged(latest.data);
+  });
+  useEffect(() => tellDoc(), [latestSave]);
 
   useEffect(() => {
     const noticeFocus = () => {
@@ -116,7 +127,8 @@ export function Viewer({ id }: { readonly id: string }) {
   }, [title]);
 
   const gone = isGone(latest.error);
-  const newer = !gone && shown !== undefined && latest.data !== undefined && latest.data.save > shown.save;
+  const newer =
+    !gone && !doc.isDoc && shown !== undefined && latest.data !== undefined && latest.data.save > shown.save;
 
   return (
     <div className="viewer">
@@ -127,7 +139,9 @@ export function Viewer({ id }: { readonly id: string }) {
           {newer ? (
             <Button onClick={() => setInUse(false)}>Show the new version</Button>
           ) : (
-            latest.data !== undefined && !gone && <History artifact={latest.data} />
+            latest.data !== undefined &&
+            !gone &&
+            (doc.state === "saved" ? <History artifact={latest.data} /> : <span>{NOT_YET_SAVED[doc.state]}</span>)
           )}
         </output>
         {copyFailed && <p role="alert">The copy didn't work. Try again.</p>}
@@ -138,16 +152,18 @@ export function Viewer({ id }: { readonly id: string }) {
         )}
         {shown !== undefined && !gone && (
           <>
-            <Button
-              look="quiet"
-              expanded={writing.isOpen}
-              onClick={() => {
-                closePanels();
-                if (!writing.isOpen) writing.open();
-              }}
-            >
-              {writing.hasUnsaved && !writing.isOpen ? "Edit (unsaved)" : "Edit"}
-            </Button>
+            {!doc.isDoc && (
+              <Button
+                look="quiet"
+                expanded={writing.isOpen}
+                onClick={() => {
+                  closePanels();
+                  if (!writing.isOpen) writing.open();
+                }}
+              >
+                {writing.hasUnsaved && !writing.isOpen ? "Edit (unsaved)" : "Edit"}
+              </Button>
+            )}
             <Button
               look="quiet"
               expanded={comments.isOpen}
@@ -168,7 +184,9 @@ export function Viewer({ id }: { readonly id: string }) {
               items={[
                 { label: "Share outside the team", onChoose: () => setSharingOnly(true) },
                 { label: "Make a copy", onChoose: () => void makeCopy() },
-                ...(isDeck ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }] : []),
+                ...(isDeck || doc.isDoc
+                  ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }]
+                  : []),
               ]}
             />
           </>

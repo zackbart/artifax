@@ -44,6 +44,17 @@ export const findWords = async (id: string, words: Words) =>
 export const changeWords = (id: string, change: Words & { readonly to: string }) =>
   send<Artifact>("PUT", `${artifactPath(id)}/words`, change);
 
+export const startDoc = () => send<Artifact>("POST", "/docs", {});
+
+export const saveDoc = (id: string, was: string, now: string) =>
+  send<{ readonly saved: boolean; readonly latest: Artifact }>("PUT", `${artifactPath(id)}/doc`, { was, now });
+
+export const addPicture = (id: string, name: string, bytes: ArrayBuffer) =>
+  call<{ readonly path: string; readonly artifact: Artifact }>(
+    `${artifactPath(id)}/pictures/${encodeURIComponent(name)}`,
+    { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes },
+  );
+
 export const listThreads = (id: string, signal: AbortSignal) =>
   call<ReadonlyArray<Thread>>(`${artifactPath(id)}/threads`, { signal });
 

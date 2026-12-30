@@ -122,6 +122,7 @@ test("an agent finds every action described, and only reading is marked safe", a
     "create_artifact",
     "create_upload_link",
     "delete_artifact",
+    "edit_artifact",
     "list_artifacts",
     "list_comments",
     "look_at_artifact",
@@ -130,7 +131,11 @@ test("an agent finds every action described, and only reading is marked safe", a
     "update_artifact",
   ]);
   expect(safe.toSorted()).toEqual(["list_artifacts", "list_comments", "look_at_artifact", "read_artifact"]);
-  expect(destructive.filter((name) => !safe.includes(name)).toSorted()).toEqual(["delete_artifact", "update_artifact"]);
+  expect(destructive.filter((name) => !safe.includes(name)).toSorted()).toEqual([
+    "delete_artifact",
+    "edit_artifact",
+    "update_artifact",
+  ]);
   for (const tool of tools) expect(tool.description?.length).toBeGreaterThan(40);
 });
 

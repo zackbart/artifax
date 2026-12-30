@@ -109,3 +109,33 @@ button { margin: 24px 0 64px; padding: 16px 28px; border: 0; background: #f7f4ec
   "home-b.html": home("#b5622d", "Your gutters, looked after"),
   "logos/dark.svg": logo("#1d3b2e"),
 };
+
+export const springPlan = {
+  "doc.md": `We will run two crews this spring and start with last year's customers.
+
+## What we decided
+
+- Two visits a year, from **$180**
+- Photos after *every* visit, sent the same day
+- No work on roofs steeper than 40 degrees
+
+## Next steps
+
+- [x] Book two crews
+- [ ] Call last year's customers
+- [ ] Order new ladders
+  - [ ] Ask about the [longer ones](https://example.com/ladders)
+
+## Dates
+
+| When | What |
+| --- | --- |
+| February 1 | First calls |
+| March 15 | First visits |
+
+> If it rains for three days, we move everyone by a week.
+
+![The logo](images/logo.svg)
+`,
+  "images/logo.svg": logo("#1d3b2e"),
+};

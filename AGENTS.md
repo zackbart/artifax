@@ -1,8 +1,8 @@
 # Working on artifax
 
 `CLAUDE.md` is a symlink to this file. An artifact is a folder of files: D1 holds the records, R2 the bytes.
-Its main file says what it is: `index.html` is a page, `deck.json` slides, `brand.json` a brand kit and `board.json` a
-design board. Everything one kind needs lives in its own folder under `src/kinds/`: what agents are told, how it opens, and
+Its main file says what it is: `index.html` is a page, `doc.md` a doc, `deck.json` slides, `brand.json` a brand kit
+and `board.json` a design board. Everything one kind needs lives in its own folder under `src/kinds/`: what agents are told, how it opens, and
 what gets checked.
 
 1. `pnpm run check` runs every static check and test. A pre-push hook runs it too.
@@ -28,7 +28,7 @@ none of those can decide it.
 | Only `sweep.ts` deletes stored bytes                                  | `FileBucket` has no `delete`                                                    |
 | Saves land whole, and no file is lost or leaked                       | `test/store.model.test.ts`, random sequences and races                          |
 | The app origin never serves a page's HTML                             | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| The signed-in address can comment, fix words, rename, copy and share  | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| People sign in to write docs, comment and share, never to use tools   | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
 | Outsiders open only what has a public link, and off means off at once | `findPublic` runs on every visit, `test/public-links.test.ts`                   |
 | Agents can't make anything public                                     | no tool takes it, `test/public-links.test.ts`                                   |
 | Fixing words by hand changes those letters and nothing else           | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
@@ -49,6 +49,10 @@ none of those can decide it.
 | A board shows all of a design, and says when it can't                 | `src/kinds/board/in-page/design.ts`, `verify/journeys/looking.spec.ts`          |
 | A pin on a design stays with it at every zoom                         | `src/kinds/board/in-page/relay.ts`, `verify/journeys/board.spec.ts`             |
 | Agents see the real thing, blank frames and all errors included       | `src/server/camera.ts`, `verify/journeys/looking.spec.ts`                       |
+| Writing in a doc changes only the parts someone touched               | `src/kinds/doc/text`, `test/plain/doc-text.test.ts` with random docs            |
+| Two people's changes to a doc both stay, or someone is asked          | `merge.ts`, `src/server/docs.ts`, `verify/journeys/docs.spec.ts`                |
+| `edit_artifact` changes words found exactly once, or nothing at all   | `edited` in `src/server/agent.ts`, `test/doc.test.ts`                           |
+| Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
 | Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
 | `dev/worker.ts` skips sign-in but only answers on localhost           | its origins are built from `localhost` and `127.0.0.1`                          |
@@ -63,7 +67,10 @@ none of those can decide it.
 - Agents look at comments only when a person asks. Nothing in a tool result should nudge them to.
 - Slides are pages, not a second product: comments, links and saving work the same. Anything only slides need lives in
   `src/kinds/slides`.
-- People fix words, agents do the rest. Hand edits go through the same save as an agent's, so neither can overwrite the other.
+- People fix words on pages and slides, and agents do the rest. Docs are the exception: people write those too. Either way it
+  goes through the same save as an agent's, so neither can overwrite the other.
+- `doc.md` is the doc. Everything the editor can do has to be plain Markdown an agent can read, or it doesn't go in.
+- A doc never reloads under someone. Other people's changes arrive in place, with a moment to undo them.
 - A board shows whole pages side by side. Agents change the designs. People compare, comment and fix words, never move things.
 - New work takes a copy of `brand.css`, so changing a brand kit never changes finished work.
 - A template is just an artifact you copy. Don't add a separate kind.

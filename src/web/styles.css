@@ -104,6 +104,10 @@ a {
   border-bottom: 2px solid var(--ink);
 }
 
+.bar.strong h1 {
+  flex: 1;
+}
+
 .notice {
   display: grid;
   justify-items: start;

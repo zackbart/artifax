@@ -20,6 +20,8 @@ export interface Place {
   readonly changed: boolean;
 }
 
+export type DocState = "saved" | "saving" | "failed";
+
 export type ToPage =
   | { readonly artifax: "watch"; readonly watched: ReadonlyArray<Watched> }
   | { readonly artifax: "pick"; readonly on: boolean }
@@ -29,6 +31,10 @@ export type ToPage =
   | { readonly artifax: "hello" }
   | { readonly artifax: "present"; readonly on: boolean }
   | { readonly artifax: "print" }
+  | { readonly artifax: "editDoc"; readonly isNew: boolean }
+  | { readonly artifax: "docSaved"; readonly answer: "saved" | "changed" | "failed"; readonly by?: string }
+  | { readonly artifax: "docChanged"; readonly by: string; readonly title: string }
+  | { readonly artifax: "pictureAdded"; readonly path: string | null }
   | { readonly artifax: "reveal"; readonly id: string };
 
 export type FromPage =
@@ -40,4 +46,8 @@ export type FromPage =
   | { readonly artifax: "hover"; readonly rect: Rect | null }
   | { readonly artifax: "picked"; readonly anchor: Anchor }
   | { readonly artifax: "chosen"; readonly words: Words; readonly shown: string }
-  | { readonly artifax: "cancelled" };
+  | { readonly artifax: "cancelled" }
+  | { readonly artifax: "saveDoc"; readonly was: string; readonly now: string }
+  | { readonly artifax: "renameDoc"; readonly title: string }
+  | { readonly artifax: "addPicture"; readonly name: string; readonly bytes: ArrayBuffer }
+  | { readonly artifax: "docState"; readonly state: DocState };

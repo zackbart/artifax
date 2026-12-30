@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Artifact } from "../artifacts/model.ts";
-import { getMe, listArtifacts } from "./api.ts";
+import { getMe, listArtifacts, startDoc } from "./api.ts";
 import { KIND_LABELS } from "./kinds.ts";
 import { personName } from "./person.ts";
 import { timeAgo } from "./time.ts";
@@ -42,6 +42,7 @@ export function ArtifactList() {
         <h1>
           <Wordmark />
         </h1>
+        <NewDoc />
       </header>
       <main className="list">
         {me.data !== undefined && artifacts.data !== undefined ? (
@@ -54,8 +55,8 @@ export function ArtifactList() {
               }
               empty={
                 shown === "mine"
-                  ? "You haven't made a page yet. Ask your agent for one and it will show up here."
-                  : "Nobody has made a page yet. Ask your agent for one and it will show up here."
+                  ? "You haven't made anything yet. Start a doc, or ask your agent for a page."
+                  : "Nobody has made anything yet. Start a doc, or ask your agent for a page."
               }
             />
           </Tabs>
@@ -75,6 +76,27 @@ export function ArtifactList() {
           )
         )}
       </main>
+    </>
+  );
+}
+
+function NewDoc() {
+  const [state, setState] = useState<"ready" | "starting" | "failed">("ready");
+  const start = async () => {
+    setState("starting");
+    try {
+      const { id } = await startDoc();
+      window.location.assign(`/a/${id}`);
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <>
+      {state === "failed" && <p role="alert">That didn't work. Try again.</p>}
+      <Button disabled={state === "starting"} onClick={() => void start()}>
+        New doc
+      </Button>
     </>
   );
 }

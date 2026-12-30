@@ -115,6 +115,26 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/kinds/doc/in-page/**"],
+      rules: {
+        "no-restricted-properties": "off",
+        "no-restricted-imports": boundary({
+          regex: "^(effect(/|$)|\\.\\./(\\.\\.|kind|page))",
+          message: "The doc editor may use its libraries and ../text. Use `import type` for the rest.",
+          allowTypeImports: true,
+        }),
+      },
+    },
+    {
+      files: ["src/kinds/doc/text/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "^(effect(/|$)|\\.\\./)",
+          message: "The server and the browser both read docs with this folder, so it depends on nothing else here.",
+        }),
+      },
+    },
+    {
       files: ["src/server/**"],
       rules: {
         "no-restricted-imports": boundary({

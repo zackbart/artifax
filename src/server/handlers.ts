@@ -5,6 +5,7 @@ import { Api, ForeignOrigin, NotSignedIn, SignedIn, SignInUnavailable, Viewer } 
 import { ArtifactStore } from "../artifacts/store.ts";
 import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
+import { docs } from "./docs.ts";
 import { handEdits } from "./hand-edits.ts";
 import type { Identify } from "./identity.ts";
 
@@ -32,6 +33,7 @@ export const artifactsLayer = HttpApiBuilder.group(
     const content = yield* Content;
     const comments = yield* CommentStore;
     const edits = handEdits(store);
+    const written = docs(store);
 
     return handlers.handleAll({
       me: () => Viewer.pipe(Effect.map(({ author }) => ({ author }))),
@@ -75,6 +77,24 @@ export const artifactsLayer = HttpApiBuilder.group(
         function* ({ params, payload: { to, ...words } }) {
           const { author } = yield* Viewer;
           return yield* edits.changeWords(params.id, words, to, author);
+        },
+        Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
+      ),
+      startDoc: Effect.fnUntraced(function* () {
+        const { author } = yield* Viewer;
+        return yield* written.start(author);
+      }, Effect.orDie),
+      saveDoc: Effect.fnUntraced(
+        function* ({ params, payload: { was, now } }) {
+          const { author } = yield* Viewer;
+          return yield* written.save(params.id, was, now, author);
+        },
+        Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
+      ),
+      addPicture: Effect.fnUntraced(
+        function* ({ params, payload }) {
+          const { author } = yield* Viewer;
+          return yield* written.addPicture(params.id, params.name, payload, author);
         },
         Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
       ),

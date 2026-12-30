@@ -18,7 +18,7 @@ export default defineConfig({
         ],
         test: {
           name: "worker",
-          include: ["test/**/*.test.ts"],
+          include: ["test/*.test.ts"],
           setupFiles: ["test/setup.ts"],
           deps: {
             optimizer: {
@@ -39,7 +39,7 @@ export default defineConfig({
           },
         },
       },
-      { test: { name: "repo", environment: "node", include: ["tools/**/*.test.ts"] } },
+      { test: { name: "repo", environment: "node", include: ["tools/*.test.ts", "test/plain/*.test.ts"] } },
     ],
   },
 });

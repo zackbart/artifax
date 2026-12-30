@@ -1,5 +1,5 @@
 import { Context, Schema } from "effect";
-import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema } from "effect/http-api";
 import { Artifact, ArtifactNotFound, ArtifactWithFiles, InvalidSave, Words, WordsNotFound } from "./artifacts/model.ts";
 import { Anchor, InvalidComment, Thread, ThreadNotFound } from "./comments/model.ts";
 
@@ -62,6 +62,19 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       payload: Schema.Struct({ ...Words.fields, to: Schema.String }),
       success: Artifact,
       error: [ArtifactNotFound, InvalidSave, WordsNotFound],
+    }),
+    HttpApiEndpoint.post("startDoc", "/docs", { success: Artifact }),
+    HttpApiEndpoint.put("saveDoc", "/artifacts/:id/doc", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ was: Schema.String, now: Schema.String }),
+      success: Schema.Struct({ saved: Schema.Boolean, latest: Artifact }),
+      error: [ArtifactNotFound, InvalidSave],
+    }),
+    HttpApiEndpoint.post("addPicture", "/artifacts/:id/pictures/:name", {
+      params: { id: Schema.String, name: Schema.String },
+      payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      success: Schema.Struct({ path: Schema.String, artifact: Artifact }),
+      error: [ArtifactNotFound, InvalidSave],
     }),
     HttpApiEndpoint.get("threads", "/artifacts/:id/threads", {
       params: { id: Schema.String },
