@@ -43,6 +43,7 @@ export const artifax = Effect.gen(function* () {
     env: {
       DB: records,
       FILES: files,
+      RESEARCH: Cloudflare.DurableObject("RESEARCH", { className: "ResearchDatabase" }),
       BROWSER: Cloudflare.Workers.Browser(),
       APP_ORIGIN: `https://${appHost}`,
       CONTENT_ORIGIN: `https://${shareHost}`,
@@ -52,7 +53,7 @@ export const artifax = Effect.gen(function* () {
       CONNECTA_ACCESS_AUD: yield* Config.NonEmptyString("CONNECTA_ACCESS_AUD"),
       ...(hqAudience !== "" && { HQ_ACCESS_AUD: hqAudience }),
     },
-  });
+  }).pipe(Alchemy.RemovalPolicy.protect());
 
   return { app: `https://${appHost}`, share: `https://${shareHost}` };
 });

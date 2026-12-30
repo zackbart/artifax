@@ -55,6 +55,14 @@ test("taking artifax down leaves its records and files", async () => {
   expect([resources["Records"]?.RemovalPolicy, resources["Files"]?.RemovalPolicy]).toEqual(["retain", "retain"]);
 });
 
+test("no deploy can drop the research databases, which live in the Worker", async () => {
+  const { resources, bindings } = await planned(settings);
+  expect(resources["Worker"]?.RemovalPolicy).toBe("protect");
+  expect(bindings["Worker"]?.find(({ sid }) => sid === "RESEARCH")?.data.bindings).toEqual([
+    expect.objectContaining({ type: "durable_object_namespace", className: "ResearchDatabase" }),
+  ]);
+});
+
 test("the Worker gets everything it reads, and its link key stays secret", async () => {
   const worker = await readFile(new URL("../src/server/worker.ts", import.meta.url), "utf8");
   const wanted = [...worker.matchAll(/^ {2}readonly ([A-Z_]+):/gm)].map(([, name]) => name);

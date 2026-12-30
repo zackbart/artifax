@@ -73,6 +73,23 @@ export const KIND_CARDS: Record<MainFile, KindCard> = {
       </>
     ),
   },
+  "research.json": {
+    label: "Research",
+    drawing: (
+      <>
+        <rect x="26" y="20" width="108" height="90" rx="6" fill={SHEET} stroke={EDGE} />
+        <rect x="26" y="37" width="108" height="1" fill={EDGE} />
+        <Bars x={36} y={28} widths={[20]} />
+        <Bars x={68} y={28} widths={[26]} />
+        <Bars x={106} y={28} widths={[16]} />
+        <Bars x={36} y={46} widths={[22, 16, 24, 18, 21, 14, 23]} />
+        <Bars x={68} y={46} widths={[30, 26, 20, 28, 24, 30, 22]} />
+        {[12, 18, 8, 15, 10, 17, 6].map((width, index) => (
+          <rect key={width} x="106" y={46 + index * 8} width={width} height="3" rx="1.5" fill={STRONG} />
+        ))}
+      </>
+    ),
+  },
   "board.json": {
     label: "Design board",
     drawing: (

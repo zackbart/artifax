@@ -3,6 +3,8 @@ import { MAIN_FILES } from "./main-file.ts";
 
 export const MAX_FILES_PER_SAVE = 200;
 
+export const DATA_FOLDER = "_research";
+
 const FORBIDDEN_IN_PATH = /[\p{Cc}\\?#%]/u;
 
 const isFilePath = (path: string) =>
@@ -13,6 +15,9 @@ const isFilePath = (path: string) =>
 export const FilePath = Schema.String.check(
   Schema.makeFilter(
     (path: string) => isFilePath(path) || "Use a relative path such as css/site.css, without .., \\, ?, # or %",
+  ),
+  Schema.makeFilter(
+    (path: string) => path.split("/")[0] !== DATA_FOLDER || `artifax uses ${DATA_FOLDER} itself. Use another folder.`,
   ),
 );
 

@@ -13,8 +13,8 @@ import {
 } from "./model.ts";
 import { BIGGEST_FILE } from "../limits.ts";
 import { attempt } from "./attempt.ts";
-import { checkChange, checkNew, checkTitle } from "./checks.ts";
-import { isMainFile, KIND_NAMES, type MainFile } from "./main-file.ts";
+import { checkChange, checkNew, checkTitle, mainFileStays } from "./checks.ts";
+import { ENTRY_PATH, isMainFile, KIND_NAMES, type MainFile, mayHold, RESEARCH_PATH } from "./main-file.ts";
 
 const EVERY_ROW = -1;
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
@@ -64,6 +64,10 @@ export interface Snapshot {
   readonly files: ReadonlyMap<string, Uint8Array>;
 }
 
+const NO_COPY =
+  "Research can't be copied yet, because its tables and stored files wouldn't come along. Nothing was made.";
+const NEEDS_A_PAGE = "Research needs its own page, index.html, before it can have a public link.";
+
 type Choose = (artifact: ArtifactWithFiles) => ReadonlyArray<string>;
 
 type SaveFailure = InvalidSave | UploadExpired | StorageFailure;
@@ -75,7 +79,10 @@ export class ArtifactStore extends Context.Service<
     create(input: CreateInput): Effect.Effect<Artifact, SaveFailure>;
     save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
-    setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
+    setPublic(
+      id: string,
+      isPublic: boolean,
+    ): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPinned(id: string, isPinned: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
     findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
@@ -98,6 +105,10 @@ const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs O
 const NOT_IN_A_COPY = "NOT EXISTS (SELECT 1 FROM files WHERE blob_key = blobs.key AND artifact_id <> ?)";
 
 const THIS_SAVE_LANDED = "EXISTS (SELECT 1 FROM artifacts WHERE id = ? AND save_token = ?)";
+
+const HAS_A_PAGE = `EXISTS (
+  SELECT 1 FROM files WHERE artifact_id = artifacts.id AND path = '${ENTRY_PATH}' AND blob_key IS NOT NULL
+)`;
 
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 const newId = () =>
@@ -214,12 +225,14 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     });
   });
 
-  const keepMainFile = Effect.fnUntraced(function* ({ id, files }: SaveInput) {
+  const keepMainFile = Effect.fnUntraced(function* ({ id, files, remove }: SaveInput) {
     const sent = files.map(({ path }) => path).filter(isMainFile);
-    if (sent.length === 0) return;
+    if (sent.length === 0 && !remove.includes(ENTRY_PATH)) return;
     const main = (yield* findArtifact(id))?.main;
-    const other = sent.find((path) => main !== undefined && path !== main);
-    if (main === undefined || other === undefined) return;
+    if (main === undefined) return;
+    if (remove.includes(main)) return yield* mainFileStays(main);
+    const other = sent.find((path) => !mayHold(main, path));
+    if (other === undefined) return;
     return yield* new InvalidSave({
       message: `Nothing was saved. This artifact's main file is ${main}, so it stays ${KIND_NAMES[main]} and ${other} would never be seen. Make a new artifact for ${KIND_NAMES[other]}.`,
     });
@@ -249,6 +262,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
 
   const copy = Effect.fn("ArtifactStore.copy")(function* (input: CopyInput) {
     const title = input.title === undefined ? null : yield* checkTitle(input.title);
+    if ((yield* findArtifact(input.id))?.main === RESEARCH_PATH) return yield* new InvalidSave({ message: NO_COPY });
     const now = yield* Clock.currentTimeMillis;
     const id = newId();
     const [copied] = yield* attempt(() =>
@@ -277,12 +291,14 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
       db
         .prepare(
           `UPDATE artifacts SET public_key = iif(?, coalesce(public_key, ?), NULL)
-           WHERE id = ? RETURNING ${ARTIFACT_COLUMNS}`,
+           WHERE id = ? AND (? = 0 OR main <> '${RESEARCH_PATH}' OR ${HAS_A_PAGE}) RETURNING ${ARTIFACT_COLUMNS}`,
         )
-        .bind(isPublic ? 1 : 0, newId(), id)
+        .bind(isPublic ? 1 : 0, newId(), id, isPublic ? 1 : 0)
         .first<Artifact>(),
     );
-    return changed ?? (yield* new ArtifactNotFound({ id }));
+    if (changed !== null) return changed;
+    yield* get(id);
+    return yield* new InvalidSave({ message: NEEDS_A_PAGE });
   });
 
   const setPinned = Effect.fn("ArtifactStore.setPinned")(function* (id: string, isPinned: boolean) {
@@ -397,11 +413,22 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
              WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?) AND ${NOT_IN_A_COPY}`,
           )
           .bind(now, id, id),
+        db
+          .prepare(
+            "UPDATE blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM research_files WHERE artifact_id = ?)",
+          )
+          .bind(now, id),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO databases_to_erase SELECT id FROM artifacts WHERE id = ? AND main = '${RESEARCH_PATH}'`,
+          )
+          .bind(id),
+        db.prepare("DELETE FROM research_files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM artifacts WHERE id = ? RETURNING id").bind(id),
       ]),
     );
-    if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
+    if (results.at(-1)?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
   return ArtifactStore.of({

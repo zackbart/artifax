@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { isMainFile, KIND_NAMES, MAIN_FILES, type MainFile } from "./main-file.ts";
+import { ENTRY_PATH, isMainFile, KIND_NAMES, MAIN_FILES, type MainFile, mayHold, RESEARCH_PATH } from "./main-file.ts";
 import { FilePath, InvalidSave, MAX_FILES_PER_SAVE, Title } from "./model.ts";
 
 const checked = <A>(schema: Schema.Codec<A>, value: A) =>
@@ -25,14 +25,18 @@ interface ArtifactChange {
   readonly remove: ReadonlyArray<string>;
 }
 
+export const mainFileStays = (main: string) =>
+  new InvalidSave({ message: `${main} is the main file and can't be removed` });
+
 export const checkTitle = (title: string) => checked(Title, title);
 
 export const checkNew = Effect.fnUntraced(function* (wanted: NewArtifact) {
   const title = yield* checkTitle(wanted.title);
   const paths = wanted.files.map(({ path }) => path);
   yield* checkPaths(paths);
-  const [main, another]: ReadonlyArray<MainFile> = paths.filter(isMainFile);
-  if (main === undefined || another !== undefined) {
+  const mains: ReadonlyArray<MainFile> = paths.filter(isMainFile);
+  const main = mains.includes(RESEARCH_PATH) ? RESEARCH_PATH : mains[0];
+  if (main === undefined || mains.some((path) => !mayHold(main, path))) {
     return yield* new InvalidSave({
       message: `Include exactly one main file: ${MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).join(", or ")}`,
     });
@@ -43,9 +47,9 @@ export const checkNew = Effect.fnUntraced(function* (wanted: NewArtifact) {
 export const checkChange = Effect.fnUntraced(function* ({ title, files, remove }: ArtifactChange) {
   const newTitle = title === undefined ? undefined : yield* checkTitle(title);
   yield* checkPaths([...files.map(({ path }) => path), ...remove]);
-  const main = remove.find(isMainFile);
+  const main = remove.find((path) => path !== ENTRY_PATH && isMainFile(path));
   if (main !== undefined) {
-    return yield* new InvalidSave({ message: `${main} is the main file and can't be removed` });
+    return yield* mainFileStays(main);
   }
   if (newTitle === undefined && files.length + remove.length === 0) {
     return yield* new InvalidSave({ message: "Nothing to save" });

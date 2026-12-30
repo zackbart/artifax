@@ -1,6 +1,8 @@
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
 import { mayLoad, type OUTSIDE } from "../outside.ts";
 
+type Saved = Pick<ReadonlySet<string>, "has">;
+
 type Use = "link" | keyof typeof OUTSIDE;
 
 const USES: ReadonlyArray<readonly [selector: string, attribute: string, use: Use]> = [
@@ -17,7 +19,7 @@ const USES: ReadonlyArray<readonly [selector: string, attribute: string, use: Us
 
 const FOLDER = "https://page.invalid/a/b/";
 
-const problemWith = (page: string, address: string, use: Use, saved: ReadonlySet<string>, openedAt: string) => {
+const problemWith = (page: string, address: string, use: Use, saved: Saved, openedAt: string) => {
   if (!URL.canParse(address, FOLDER + openedAt)) return `${page} uses ${address}, which isn't a working address.`;
   const url = new URL(address, FOLDER + openedAt);
   if (!/^https?:$/.test(url.protocol)) return undefined;
@@ -32,7 +34,7 @@ const problemWith = (page: string, address: string, use: Use, saved: ReadonlySet
   return saved.has(path) ? undefined : `${page} uses ${path}, which isn't saved in this artifact.`;
 };
 
-export const problemsIn = async (page: string, html: Response, saved: ReadonlySet<string>, openedAt = page) => {
+export const problemsIn = async (page: string, html: Response, saved: Saved, openedAt = page) => {
   const problems = new Set<string>();
   const rewriter = USES.reduce(
     (scan, [selector, attribute, use]) =>

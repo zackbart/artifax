@@ -5,10 +5,12 @@ import { Api, ForeignOrigin, NotSignedIn, SignedIn, SignInUnavailable, Viewer } 
 import { ArtifactStore } from "../artifacts/store.ts";
 import { CommentStore } from "../comments/store.ts";
 import { MOST_FOUND } from "../limits.ts";
+import { ResearchFiles } from "../research/store.ts";
 import { Content } from "./content.ts";
 import { docs } from "./docs.ts";
 import { handEdits } from "./hand-edits.ts";
 import type { Identify } from "./identity.ts";
+import { Research } from "./research.ts";
 import { Search } from "./search.ts";
 
 export const signedInLayer = (options: { readonly appOrigin: string; readonly identify: Identify }) =>
@@ -35,6 +37,8 @@ export const artifactsLayer = HttpApiBuilder.group(
     const content = yield* Content;
     const comments = yield* CommentStore;
     const search = yield* Search;
+    const research = yield* Research;
+    const stored = yield* ResearchFiles;
     const edits = handEdits(store);
     const written = docs(store);
 
@@ -65,7 +69,7 @@ export const artifactsLayer = HttpApiBuilder.group(
           const { author } = yield* Viewer;
           return yield* store.copy({ id: params.id, by: author });
         },
-        Effect.catchTags({ StorageFailure: Effect.die, InvalidSave: Effect.die }),
+        Effect.catchTag("StorageFailure", Effect.die),
       ),
       rename: Effect.fnUntraced(
         function* ({ params, payload }) {
@@ -111,6 +115,17 @@ export const artifactsLayer = HttpApiBuilder.group(
         },
         Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
       ),
+      research: ({ params }) => research.contents(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+      researchPage: ({ params, query }) =>
+        research.page(params.id, query.table, query.from).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+      researchRow: ({ params, query }) =>
+        research.row(params.id, query.table, query.at).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+      researchFiles: ({ params, query }) =>
+        research
+          .check(params.id)
+          .pipe(Effect.andThen(stored.list(params.id, query)), Effect.catchTag("StorageFailure", Effect.die)),
+      researchSharing: ({ params }) =>
+        research.sharing(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       threads: ({ params }) => comments.list(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       startThread: Effect.fnUntraced(
         function* ({ params, payload }) {
