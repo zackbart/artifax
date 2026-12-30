@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { ENTRY_PATH, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
+import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
 import { OUTSIDE } from "./outside.ts";
 
@@ -52,6 +53,17 @@ const policy = (appOrigin: string) =>
     `frame-ancestors ${appOrigin}`,
     `sandbox ${FRAME_SANDBOX}`,
   ].join("; ");
+
+const HTML = TYPES["html"];
+
+const withBridge = (page: Response) =>
+  new HTMLRewriter()
+    .onDocument({
+      end: (document) => {
+        document.append(`<script type="module" src="${BRIDGE_PATH}"></script>`, { html: true });
+      },
+    })
+    .transform(page);
 
 const plain = (status: number, message: string) =>
   new Response(message, { status, headers: { "cache-control": "no-store", "content-type": "text/plain" } });
@@ -129,11 +141,12 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
 
     return yield* store.open(artifactId, path.value).pipe(
       Effect.map(({ object }) => {
+        const type = typeOf(path.value);
         const headers = new Headers({
           "access-control-allow-origin": "*",
           "cache-control": "private, no-cache",
           "content-security-policy": policy(options.appOrigin),
-          "content-type": typeOf(path.value),
+          "content-type": type,
           "etag": object.httpEtag,
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
@@ -141,7 +154,9 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         if (request.headers.get("if-none-match") === object.httpEtag) {
           return new Response(null, { status: 304, headers });
         }
-        return new Response(request.method === "HEAD" ? null : object.body, { headers });
+        if (request.method === "HEAD") return new Response(null, { headers });
+        const file = new Response(object.body, { headers });
+        return type === HTML ? withBridge(file) : file;
       }),
       Effect.catchTag("FileNotFound", ({ message }) => Effect.succeed(plain(404, message))),
       Effect.orDie,

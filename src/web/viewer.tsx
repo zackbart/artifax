@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
+import { CommentPanel } from "./comment-panel.tsx";
 import { ApiError, getArtifact, type OpenArtifact } from "./api.ts";
 import { personName } from "./person.ts";
+import { Pins } from "./pins.tsx";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
+import { useComments } from "./use-comments.ts";
 
 const CHECK_EVERY_MS = 4_000;
 
@@ -20,15 +23,20 @@ export function Viewer({ id }: { readonly id: string }) {
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
+  const comments = useComments(id, shown, frame, (address) => {
+    if (frame.current !== null) frame.current.src = address;
+  });
+  const { picking } = comments;
+
   if (latest.data !== undefined && latest.data.save !== shown?.save && !inUse) setShown(latest.data);
 
   useEffect(() => {
     const noticeFocus = () => {
-      if (document.activeElement === frame.current) setInUse(true);
+      if (document.activeElement === frame.current && !picking) setInUse(true);
     };
     window.addEventListener("blur", noticeFocus);
     return () => window.removeEventListener("blur", noticeFocus);
-  }, []);
+  }, [picking]);
 
   const title = latest.data?.title;
   useEffect(() => {
@@ -50,6 +58,11 @@ export function Viewer({ id }: { readonly id: string }) {
             latest.data !== undefined && !gone && <History artifact={latest.data} />
           )}
         </output>
+        {shown !== undefined && !gone && (
+          <Button look="quiet" expanded={comments.isOpen} onClick={comments.toggle}>
+            Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
+          </Button>
+        )}
       </header>
       {gone ? (
         <div className="notice">
@@ -57,7 +70,21 @@ export function Viewer({ id }: { readonly id: string }) {
           <a href="/">See all pages</a>
         </div>
       ) : shown !== undefined ? (
-        <iframe key={shown.save} ref={frame} title={title} src={shown.contentUrl} sandbox={FRAME_SANDBOX} />
+        <div className="stage">
+          <div className="page">
+            <iframe key={shown.save} ref={frame} title={title} src={shown.contentUrl} sandbox={FRAME_SANDBOX} />
+            {comments.isOpen && (
+              <Pins
+                page={comments.page}
+                threads={comments.unresolved}
+                selected={comments.selected}
+                outlined={comments.outlined}
+                onSelect={comments.select}
+              />
+            )}
+          </div>
+          {comments.isOpen && <CommentPanel comments={comments} />}
+        </div>
       ) : (
         latest.isError && (
           <div className="notice">

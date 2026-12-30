@@ -1,0 +1,42 @@
+import type { FromPage, Place, Rect } from "../bridge/messages.ts";
+import type { Anchor } from "../comments/model.ts";
+
+type Fields = Record<string, unknown>;
+
+const MOST_PLACES = 1_000;
+
+const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
+
+const isText = (value: unknown, longest: number): value is string =>
+  typeof value === "string" && value.length <= longest;
+
+const isRect = (value: unknown): value is Rect =>
+  isFields(value) && [value["x"], value["y"], value["width"], value["height"]].every(Number.isFinite);
+
+const isRectOrNull = (value: unknown): value is Rect | null => value === null || isRect(value);
+
+const isPlace = (value: unknown): value is Place =>
+  isFields(value) && isText(value["id"], 100) && typeof value["changed"] === "boolean" && isRectOrNull(value["rect"]);
+
+const isAround = (value: unknown) => isFields(value) && isText(value["before"], 32) && isText(value["after"], 32);
+
+const isAnchor = (value: unknown): value is Anchor =>
+  isFields(value) &&
+  isText(value["page"], 255) &&
+  isText(value["selector"], 4_000) &&
+  isText(value["tag"], 100) &&
+  isText(value["text"], 1_000) &&
+  (value["around"] === undefined || isAround(value["around"]));
+
+export const readFromPage = (data: unknown): FromPage | undefined => {
+  if (!isFields(data)) return undefined;
+  const { artifax, page, places, rect, anchor } = data;
+  if (artifax === "ready" && isText(page, 255)) return { artifax, page };
+  if (artifax === "hover" && isRectOrNull(rect)) return { artifax, rect };
+  if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor };
+  if (artifax === "cancelled") return { artifax };
+  if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {
+    return { artifax, places };
+  }
+  return undefined;
+};

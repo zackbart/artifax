@@ -12,7 +12,9 @@ import {
   UploadExpired,
 } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
-import { agentName } from "../author.ts";
+import { agentName, writerName } from "../author.ts";
+import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
+import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
 import { problemsIn } from "./problems.ts";
 
@@ -92,7 +94,7 @@ const CreateArtifact = Tool.make("create_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const UpdateArtifact = Tool.make("update_artifact", {
-  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. ${FILES}`,
+  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. ${FILES}`,
   parameters: Schema.Struct({
     id: Id,
     basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
@@ -123,6 +125,45 @@ const CreateUploadLink = Tool.make("create_upload_link", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
+const Discussion = Schema.Struct({
+  thread: Schema.String,
+  about: Schema.Struct({
+    page: Schema.String,
+    selector: Schema.String,
+    words: Schema.String.annotate({ description: "What it said when the comment was made; it may have changed since" }),
+  }),
+  resolved: Schema.Boolean,
+  comments: Schema.Array(Schema.Struct({ by: Schema.String, at: Schema.String, text: Schema.String })),
+});
+
+const ListComments = Tool.make("list_comments", {
+  description:
+    "Read the comments people left on parts of an artifact. Only do this when the person asks about comments or asks you to handle them, and only make changes they asked for.",
+  parameters: Schema.Struct({
+    id: Id,
+    resolved: Schema.optionalKey(Schema.Boolean).annotate({ description: "Include finished threads too" }),
+  }),
+  success: Schema.Struct({ threads: Schema.Array(Discussion) }),
+  failure: ArtifactNotFound,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.OpenWorld, false);
+
+const ReplyToComment = Tool.make("reply_to_comment", {
+  description:
+    "Answer a comment thread in a sentence or two, for the whole team to see. After you've changed the artifact, say what you changed and set resolved to true. Leave it open if you're asking something or part of it isn't done.",
+  parameters: Schema.Struct({
+    thread: Schema.String,
+    text: Schema.String,
+    resolved: Schema.optionalKey(Schema.Boolean).annotate({ description: "Mark the thread as finished" }),
+  }),
+  success: Discussion,
+  failure: Schema.Union([ThreadNotFound, InvalidComment]),
+  dependencies: [Viewer],
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false);
+
 const Tools = Toolkit.make(
   ListArtifacts,
   ReadArtifact,
@@ -130,9 +171,22 @@ const Tools = Toolkit.make(
   UpdateArtifact,
   DeleteArtifact,
   CreateUploadLink,
+  ListComments,
+  ReplyToComment,
 );
 
 const authorLabel = (author: string) => agentName(author) ?? author;
+
+const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
+  thread: id,
+  about: { page: anchor.page, selector: anchor.selector, words: anchor.text },
+  resolved: resolvedAt !== null,
+  comments: comments.map(({ createdBy, throughAgent, createdAt, text }) => ({
+    by: writerName(createdBy, throughAgent),
+    at: new Date(createdAt).toISOString(),
+    text,
+  })),
+});
 
 const isPage = (path: string) => /\.html?$/i.test(path);
 
@@ -141,6 +195,7 @@ const handlers = (appOrigin: string) =>
     Effect.gen(function* () {
       const store = yield* ArtifactStore;
       const content = yield* Content;
+      const comments = yield* CommentStore;
 
       const summary = (artifact: Artifact) => ({
         id: artifact.id,
@@ -240,6 +295,21 @@ const handlers = (appOrigin: string) =>
         ),
         delete_artifact: ({ id }) =>
           store.remove(id).pipe(Effect.as({ deleted: id }), Effect.catchTag("StorageFailure", Effect.die)),
+        list_comments: ({ id, resolved = false }) =>
+          comments.list(id).pipe(
+            Effect.map((threads) => ({
+              threads: threads.filter((thread) => resolved || thread.resolvedAt === null).map(discussion),
+            })),
+            Effect.catchTag("StorageFailure", Effect.die),
+          ),
+        reply_to_comment: Effect.fnUntraced(
+          function* ({ thread, text, resolved = false }) {
+            const by = yield* Viewer;
+            const replied = yield* comments.reply({ thread, text, by });
+            return discussion(resolved ? yield* comments.resolve({ thread, resolved, by }) : replied);
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
         create_upload_link: () => content.uploadLink().pipe(Effect.map((link) => ({ link }))),
       });
     }),

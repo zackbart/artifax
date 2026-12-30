@@ -27,6 +27,12 @@ const refused = [
   ["SQL outside a store", "src/server/m.ts", 'export const m = (db: D1Database) => db.prepare("SELECT 1");'],
   ["an effect run inside storage", "src/artifacts/store.ts", "export const n = Effect.runPromise(Effect.void);"],
   ["a server that imports the browser", "src/server/o.ts", 'import { x } from "../web/time.ts";\nexport const o = x;'],
+  [
+    "comments that import another store",
+    "src/comments/u.ts",
+    'import { x } from "../artifacts/store.ts";\nexport const u = x;',
+  ],
+  ["a library in the bridge", "src/bridge/v.ts", 'import { x } from "effect";\nexport const v = x;'],
   ["a bare button", "src/web/r.tsx", 'export const R = () => <button type="button">Go</button>;'],
   ["Base UI outside src/web/ui", "src/web/s.ts", 'export { Button } from "@base-ui/react/button";'],
 ] as const;
@@ -39,6 +45,7 @@ const allowed = [
   ],
   ["browser types from the server", "src/web/q.ts", 'import type { Api } from "../api.ts";\nexport type Q = Api;'],
   ["Base UI in src/web/ui", "src/web/ui/t.ts", 'export { Button } from "@base-ui/react/button";'],
+  ["a bare text area in src/web/ui", "src/web/ui/w.tsx", "export const W = () => <textarea />;"],
   ["SQL in a store", "src/comments/store.ts", 'export const r = (db: D1Database) => db.prepare("SELECT 1");'],
 ] as const;
 

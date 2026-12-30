@@ -17,7 +17,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Open it, and see changes arrive without a refresh
 - [x] See everything your team has, newest first
 - [x] Let agents make, read, change and delete pages
-- [ ] Comment on any part of a page
+- [x] Comment on any part of a page, and ask an agent to handle the comments
 - [ ] Put it online with your team's sign-in
 
 ## Try it

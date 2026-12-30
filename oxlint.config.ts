@@ -85,6 +85,27 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/comments/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "^\\.\\./(artifacts/(store|sweep)|api|author|bridge|frame|server|web)",
+          message:
+            "Comments may use artifacts/model.ts and artifacts/attempt.ts, and nothing else outside their folder.",
+        }),
+      },
+    },
+    {
+      files: ["src/bridge/**"],
+      rules: {
+        "no-restricted-properties": "off",
+        "no-restricted-imports": boundary({
+          regex: "^(\\.\\./|[^.])",
+          message: "The bridge runs inside people's pages, so it stays tiny. Use `import type`, or write it here.",
+          allowTypeImports: true,
+        }),
+      },
+    },
+    {
       files: ["src/server/**"],
       rules: {
         "no-restricted-imports": boundary({
@@ -117,6 +138,7 @@ export default defineConfig({
     },
     {
       files: ["src/web/ui/**"],
+      plugins: ["react", "jsx-a11y"],
       rules: { "no-restricted-imports": boundary(browserOnly), "react/forbid-elements": "off" },
     },
     { files: ["tools/**", "verify/**"], rules: { "no-console": "off" } },

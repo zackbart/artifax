@@ -1,0 +1,136 @@
+import { env } from "cloudflare:workers";
+import { expect, test } from "vitest";
+import type { Anchor, Thread } from "../src/comments/model.ts";
+import { createApp } from "../src/server/app.ts";
+import { agentFor } from "../verify/agent.ts";
+
+const APP = "https://pages.example.com";
+
+const app = createApp({
+  db: env.DB,
+  files: env.FILES,
+  assets: { fetch: async () => new Response("bridge") } as unknown as Fetcher,
+  appOrigin: APP,
+  contentOrigin: "https://pages-content.example.net",
+  linkKey: "test-key-test-key-test-key-test-key",
+  identify: async (request) => ({ ok: true, author: request.headers.get("x-test-user") ?? "alice@example.com" }),
+});
+
+const as = (author: string) =>
+  agentFor({ url: APP, fetch: (url, init) => app.agent(new Request(url, init as RequestInit<never>), author) });
+
+const call = (method: string, path: string, body?: unknown, author = "alice@example.com") =>
+  app.fetch(
+    new Request(`${APP}/api${path}`, {
+      method,
+      headers: { "content-type": "application/json", "x-test-user": author },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+
+const PRICE: Anchor = {
+  page: "index.html",
+  selector: "#price",
+  tag: "p",
+  text: "$180",
+  around: { before: "costs", after: "today" },
+};
+
+const create = () => as("alice@example.com").create("Pricing", { "index.html": '<p id="price">costs $180 today</p>' });
+
+const comment = async (artifact: string, text = "Too high", author?: string) => {
+  const response = await call("POST", `/artifacts/${artifact}/threads`, { anchor: PRICE, text }, author);
+  expect(response.status).toBe(200);
+  return response.json<Thread>();
+};
+
+const threadsOf = async (artifact: string) =>
+  (await call("GET", `/artifacts/${artifact}/threads`)).json<Array<Thread>>();
+
+test("a conversation keeps its place, its order and who said what", async () => {
+  const { id } = await create();
+  const first = await comment(id, "  Too high  ");
+  await comment(id, "And add tax", "bob@example.com");
+  await call("POST", `/threads/${first.id}/comments`, { text: "Agreed" }, "bob@example.com");
+  await as("alice@example.com").call("reply_to_comment", { thread: first.id, text: "It's $160 now" });
+  await as("agent:joe").call("reply_to_comment", { thread: first.id, text: "Checked" });
+
+  const threads = await threadsOf(id);
+  expect(threads.map((thread) => thread.comments[0]?.text)).toEqual(["Too high", "And add tax"]);
+  expect(threads[0]).toMatchObject({ artifactId: id, anchor: PRICE, resolvedAt: null });
+  expect(threads[0]?.comments).toMatchObject([
+    { text: "Too high", createdBy: "alice@example.com", throughAgent: false },
+    { text: "Agreed", createdBy: "bob@example.com", throughAgent: false },
+    { text: "It's $160 now", createdBy: "alice@example.com", throughAgent: true },
+    { text: "Checked", createdBy: "agent:joe", throughAgent: true },
+  ]);
+});
+
+test("an agent sees open threads with the words they're about, and finished ones only when it asks", async () => {
+  const { id } = await create();
+  const [open, done] = [await comment(id, "Too high"), await comment(id, "Typo")];
+  const alice = as("alice@example.com");
+  const finished = { thread: done.id, text: "Fixed", resolved: true };
+  expect(await alice.call("reply_to_comment", finished)).toMatchObject({ resolved: true });
+
+  const about = { page: "index.html", selector: "#price", words: "$180" };
+  const comments = [{ by: "alice@example.com", text: "Too high" }];
+  const { threads } = await alice.call<{ threads: Array<unknown> }>("list_comments", { id });
+  expect(threads).toMatchObject([{ thread: open.id, about, comments }]);
+  expect(threads).toHaveLength(1);
+  const all = await alice.call<{ threads: Array<unknown> }>("list_comments", { id, resolved: true });
+  expect(all.threads).toHaveLength(2);
+  expect(all.threads[1]).toMatchObject({ comments: [{}, { by: "alice@example.com's agent" }] });
+});
+
+test("replying to a finished thread opens it again", async () => {
+  const { id } = await create();
+  const thread = await comment(id);
+  const resolved = await call("PUT", `/threads/${thread.id}/resolved`, { resolved: true }, "bob@example.com");
+  expect(await resolved.json()).toMatchObject({ resolvedBy: "bob@example.com", resolvedAt: expect.any(Number) });
+  const replied = await call("POST", `/threads/${thread.id}/comments`, { text: "Not quite" });
+  expect(await replied.json()).toMatchObject({ resolvedAt: null, resolvedBy: null });
+});
+
+test("deleting an artifact deletes its comments and nobody else's", async () => {
+  const [gone, kept] = [await create(), await create()];
+  const [lost] = [await comment(gone.id), await comment(kept.id)];
+  await as("alice@example.com").remove(gone);
+  expect((await call("GET", `/artifacts/${gone.id}/threads`)).status).toBe(404);
+  expect((await call("POST", `/threads/${lost.id}/comments`, { text: "Hello?" })).status).toBe(404);
+  expect(await as("agent:joe").refusal("reply_to_comment", { thread: lost.id, text: "Hello?" })).toContain(
+    "Call list_comments again",
+  );
+  expect(await threadsOf(kept.id)).toHaveLength(1);
+  const left = await env.DB.prepare("SELECT count(*) AS n FROM comments WHERE thread_id = ?").bind(lost.id).first("n");
+  expect(left).toBe(0);
+});
+
+test("empty, huge or misplaced comments are refused and nothing is stored", async () => {
+  const { id } = await create();
+  const bodies = [
+    { anchor: PRICE, text: "   " },
+    { anchor: PRICE, text: "x".repeat(4_001) },
+    { anchor: { ...PRICE, page: "../secrets" }, text: "Hi" },
+    { anchor: { ...PRICE, text: "x".repeat(1_001) }, text: "Hi" },
+    { text: "Hi" },
+  ];
+  for (const body of bodies) {
+    const { status } = await call("POST", `/artifacts/${id}/threads`, body);
+    expect([400, 422]).toContain(status);
+  }
+  expect((await call("POST", "/artifacts/missing/threads", { anchor: PRICE, text: "Hi" })).status).toBe(404);
+  expect((await call("PUT", "/threads/missing/resolved", { resolved: true })).status).toBe(404);
+  expect(await threadsOf(id)).toEqual([]);
+});
+
+test("the pin script reaches every page a person opens, and never the file an agent reads", async () => {
+  const { id } = await create();
+  const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();
+  const served = await (await app.fetch(new Request(contentUrl))).text();
+  expect(served).toBe('<p id="price">costs $180 today</p><script type="module" src="/bridge.js"></script>');
+  const read = await as("agent:joe").call("read_artifact", { id, paths: ["index.html"] });
+  expect(read).toMatchObject({ files: [{ text: '<p id="price">costs $180 today</p>' }] });
+  const bridge = await app.fetch(new Request(new URL("/bridge.js", contentUrl)));
+  expect(bridge.headers.get("access-control-allow-origin")).toBe("*");
+});

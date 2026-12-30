@@ -4,6 +4,8 @@ import { HttpApiBuilder } from "effect/http-api";
 import { Api, Viewer } from "../api.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { sweepExpiredFiles } from "../artifacts/sweep.ts";
+import { BRIDGE_PATH } from "../bridge/path.ts";
+import { CommentStore } from "../comments/store.ts";
 import { agentLayer } from "./agent.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
@@ -48,7 +50,7 @@ export const createApp = (options: AppOptions) => {
   }
   if (options.linkKey.length < 32) throw new Error("The link key must be at least 32 characters");
 
-  const store = ArtifactStore.layer(options.db, options.files);
+  const store = Layer.merge(ArtifactStore.layer(options.db, options.files), CommentStore.layer(options.db));
   const services = Content.layer(options).pipe(Layer.provideMerge(store));
   const runtime = ManagedRuntime.make(services);
   const api = HttpRouter.toWebHandler(
@@ -68,6 +70,13 @@ export const createApp = (options: AppOptions) => {
   return {
     fetch: async (request: Request): Promise<Response> => {
       const { host, pathname } = new URL(request.url);
+      if (host === contentHost && pathname === BRIDGE_PATH) {
+        return withHeaders(await options.assets.fetch(request), {
+          "access-control-allow-origin": "*",
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+        });
+      }
       if (host === contentHost) {
         return runtime.runPromise(Content.pipe(Effect.flatMap((content) => content.respond(request))));
       }
@@ -79,7 +88,8 @@ export const createApp = (options: AppOptions) => {
         "x-content-type-options": "nosniff",
       });
     },
-    agent: (request: Request, author: string) => agent.handler(request, Context.make(Viewer, { author })),
+    agent: (request: Request, author: string) =>
+      agent.handler(request, Context.make(Viewer, { author, throughAgent: true })),
     sweep: () => runtime.runPromise(sweepExpiredFiles(options.db, options.files)),
   };
 };

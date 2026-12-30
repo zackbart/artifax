@@ -1,0 +1,31 @@
+import type { Anchor } from "../comments/model.ts";
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface Watched {
+  readonly id: string;
+  readonly anchor: Anchor;
+}
+
+export interface Place {
+  readonly id: string;
+  readonly rect: Rect | null;
+  readonly changed: boolean;
+}
+
+export type ToPage =
+  | { readonly artifax: "watch"; readonly watched: ReadonlyArray<Watched> }
+  | { readonly artifax: "pick"; readonly on: boolean }
+  | { readonly artifax: "reveal"; readonly id: string };
+
+export type FromPage =
+  | { readonly artifax: "ready"; readonly page: string }
+  | { readonly artifax: "places"; readonly places: ReadonlyArray<Place> }
+  | { readonly artifax: "hover"; readonly rect: Rect | null }
+  | { readonly artifax: "picked"; readonly anchor: Anchor }
+  | { readonly artifax: "cancelled" };

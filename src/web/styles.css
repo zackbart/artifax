@@ -26,6 +26,7 @@
 body,
 h1,
 p,
+ol,
 ul {
   margin: 0;
   padding: 0;
@@ -47,7 +48,7 @@ a {
 .button {
   min-height: 1.875rem;
   padding: 0.25rem 0.75rem;
-  border: 0;
+  border: 1px solid var(--ink);
   border-radius: 1px;
   background: var(--ink);
   color: var(--bar);
@@ -57,6 +58,21 @@ a {
   word-spacing: inherit;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.button.quiet {
+  background: none;
+  color: var(--ink);
+}
+
+.button.quiet:hover,
+.button.quiet[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .wordmark {
@@ -186,7 +202,194 @@ a {
   font-size: 0.8125rem;
 }
 
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.page {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pin {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 1px;
+  outline: 2px solid #ffffff;
+  background: #111111;
+  box-shadow: 0 1px 4px 2px rgb(0 0 0 / 30%);
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.pin[aria-pressed="true"],
+.pin:focus-visible {
+  z-index: 1;
+  outline: 2px solid #111111;
+  background: #ffffff;
+  color: #111111;
+}
+
+.outline {
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: 1px;
+  outline: 2px solid #111111;
+  box-shadow: 0 0 0 4px #ffffff;
+}
+
+.comments {
+  width: 21rem;
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: 0.875rem;
+}
+
+.comments ol {
+  list-style: none;
+}
+
+.comments .start,
+.comments .empty,
+.comments .resolved > .button {
+  margin: 1rem;
+}
+
+.comments .start:empty {
+  display: none;
+}
+
+.comments .start {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.comments .empty,
+.comments .note,
+.comments time {
+  color: var(--muted);
+}
+
+.comments [role="alert"] {
+  font-weight: 600;
+}
+
+.discussion {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.discussion[aria-current="true"] {
+  box-shadow: inset 2px 0 var(--ink);
+}
+
+.discussion article {
+  width: 100%;
+}
+
+.discussion article p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.discussion header {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.discussion .writer {
+  font-weight: 600;
+}
+
+.quote {
+  display: flex;
+  gap: 0.625rem;
+  align-items: baseline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  word-spacing: inherit;
+  cursor: pointer;
+}
+
+.quote:hover {
+  color: var(--ink);
+}
+
+.quote .number {
+  flex: none;
+  min-width: 1.25rem;
+  background: var(--ink);
+  color: var(--bar);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.about {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.composer {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.composer textarea {
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--muted);
+  border-radius: 1px;
+  background: var(--bar);
+  color: inherit;
+  font: inherit;
+  word-spacing: inherit;
+  resize: vertical;
+}
+
+.composer .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .viewer iframe {
+  display: block;
   width: 100%;
   height: 100%;
   border: 0;
@@ -204,6 +407,26 @@ a {
 
   .list .title {
     grid-column: 1 / -1;
+  }
+
+  .stage {
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .comments {
+    width: auto;
+    max-height: 50dvh;
+    border-inline-start: 0;
+    border-top: 2px solid var(--ink);
+  }
+
+  .comments[data-picking="true"] > :not(.start) {
+    display: none;
+  }
+
+  .composer textarea {
+    font-size: 1rem;
   }
 
   .viewer .wordmark span,
