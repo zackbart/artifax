@@ -19,10 +19,13 @@ const EXAMPLE = JSON.stringify({
         { file: "home-a.html", title: "A, quiet", note: "Leads with the price" },
         { file: "home-a.html", title: "A on a phone", width: 390 },
         { file: "shots/today.png", title: "Today", width: 600 },
+        { file: "story.html", title: "Story", width: 1080, height: 1920 },
       ],
     },
   ],
 } satisfies Board);
+
+const SIZES = `Take the size from where the design will be used, and ask if that isn't clear. A website is 1440 wide, and 390 for a phone, with no height: the board shows all of it, however long. Give a height only to things with a fixed shape: iPhone app 402 by 874, Android app 412 by 915, Instagram post 1080 by 1350, story or reel 1080 by 1920, App Store screenshot 1320 by 2868, Google Play banner 1024 by 500, link preview 1200 by 630, Letter page 816 by 1056, A4 page 794 by 1123, slide 1920 by 1080. Anything else gets its real size, and print is 96 pixels to the inch.`;
 
 const read = readerOf(Board, BOARD_PATH);
 
@@ -34,7 +37,7 @@ const remarksOn = ({ id, width, height, needsWidth, needsHeight }: Box, items: R
     (item) => item.file === id && (item.width ?? PAGE_WIDTH) === width && item.height !== undefined,
   );
   const fix = hasHeight
-    ? `leave its height out of ${BOARD_PATH}`
+    ? `make it fit, or leave its height out of ${BOARD_PATH} if it can be any length`
     : "stop sizing things in it with vh, which makes it grow with the screen";
   return [
     ...(needsWidth > width + 1 ? [`${name} needs ${needsWidth}, so people have to scroll sideways.`] : []),
@@ -45,7 +48,7 @@ const remarksOn = ({ id, width, height, needsWidth, needsHeight }: Box, items: R
 };
 
 export const board: Kind = {
-  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. A page is 1440 wide unless you give a width. The board shows all of a design, however long it is; give a height only to show just the top. Don't size anything in a design with vh, because then the board can only show its first screen. Use title and note to say what's different about each one. Keep what designs share, such as brand.css, in one file they all link to.`,
+  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. ${SIZES} Don't size anything with vh in a design without a height, because then the board can only show its first screen. Use title and note to say what's different about each one. Keep what designs share, such as brand.css, in one file they all link to.`,
   assets: [SCRIPT, LOOK, IN_DESIGNS],
   makes: [ENTRY_PATH],
   make: ({ artifact, texts }) => {
@@ -86,7 +89,7 @@ export const board: Kind = {
         ...view.remarks(seen),
         ...(shown !== undefined && seen.height > tall + 1
           ? [
-              `The board shows the top ${tall} of this design's ${seen.height} pixels. To show all of it, leave its height out of ${BOARD_PATH}.`,
+              `The board shows the top ${tall} of this design's ${seen.height} pixels. To show all of it, make it fit, or leave its height out of ${BOARD_PATH} if it can be any length.`,
             ]
           : []),
       ],

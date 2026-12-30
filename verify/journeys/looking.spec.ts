@@ -80,7 +80,7 @@ test("looking at a whole board says what's wrong with each design on it", async 
   await keep("faults", pictures);
   expect(problems.toSorted()).toEqual([
     "ReferenceError: nothing is not defined",
-    "long.html at 700 wide shows only the top 500 of its 2100 pixels. To show all of it, leave its height out of board.json.",
+    "long.html at 700 wide shows only the top 500 of its 2100 pixels. To show all of it, make it fit, or leave its height out of board.json if it can be any length.",
     "screen.html at 800 wide shows only the top 900 of its 1200 pixels. To show all of it, stop sizing things in it with vh, which makes it grow with the screen.",
     "wide.html at 390 wide needs 640, so people have to scroll sideways.",
   ]);
