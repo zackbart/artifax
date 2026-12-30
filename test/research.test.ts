@@ -160,6 +160,27 @@ test("a trigger, a view and a quoted name all work, and mistakes are explained",
   expect(await refusedQuery(id, "SELECT 'open")).toContain("never closes");
 });
 
+test("a view that lost its table never hides the other tables", async () => {
+  const id = await start();
+  await change(
+    id,
+    "CREATE TABLE plants (name TEXT)",
+    "INSERT INTO plants VALUES ('Fern')",
+    "CREATE TABLE old (name TEXT)",
+    "CREATE VIEW latest AS SELECT name FROM old",
+    "DROP TABLE old",
+  );
+  const { research } = await alice.call<{ research: { tables: ReadonlyArray<{ name: string; problem?: string }> } }>(
+    "read_artifact",
+    { id },
+  );
+  expect(research.tables).toEqual([
+    { name: "latest", rows: 0, columns: [], problem: expect.stringContaining("no such table: main.old") },
+    { name: "plants", rows: 1, columns: [{ name: "name", type: "TEXT" }] },
+  ]);
+  expect((await api(`${id}/research`)).status).toBe(200);
+});
+
 test("a query stops at 1,000 rows or 1 MB, and says so", async () => {
   const id = await start();
   const upTo = (most: number, value = "n") =>
