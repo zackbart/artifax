@@ -5,6 +5,7 @@ import { getResearchPage, getResearchRow } from "./api.ts";
 import { Button } from "./ui/button.tsx";
 import { RowButton } from "./ui/row-button.tsx";
 
+const CHECK_EVERY_MS = 4_000;
 const ON_A_PAGE = 50;
 const count = new Intl.NumberFormat("en");
 
@@ -30,6 +31,7 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
     queryKey: ["research", id, "page", name, rows, from],
     queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
     placeholderData: keepPreviousData,
+    refetchInterval: CHECK_EVERY_MS,
   });
   const go = (to: number) => {
     setOpen(undefined);
@@ -41,6 +43,8 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   }
   const { columns, rows: shown, prints, hasMore, first } = page.data;
   const isLoading = page.isPlaceholderData;
+  const place = open === undefined ? -1 : open.at - first;
+  const isOnThisPage = place >= 0 && place < ON_A_PAGE;
   return (
     <section className="sheet" aria-label={name} aria-busy={isLoading}>
       <div className="rows" key={first}>
@@ -92,7 +96,15 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
           </Button>
         </footer>
       )}
-      {open !== undefined && <WholeRow id={id} table={name} {...open} onClose={() => setOpen(undefined)} />}
+      {open !== undefined && isOnThisPage && (
+        <WholeRow
+          id={id}
+          table={name}
+          {...open}
+          hasMoved={prints[place] !== open.print}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
     </section>
   );
 }
@@ -100,10 +112,11 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
 interface WholeRowProps extends OpenRow {
   readonly id: string;
   readonly table: string;
+  readonly hasMoved: boolean;
   readonly onClose: () => void;
 }
 
-function WholeRow({ id, table, at, print, columns, onClose }: WholeRowProps) {
+function WholeRow({ id, table, at, print, columns, hasMoved, onClose }: WholeRowProps) {
   const client = useQueryClient();
   const row = useQuery({
     queryKey: ["research", id, "row", table, at, print],
@@ -113,6 +126,7 @@ function WholeRow({ id, table, at, print, columns, onClose }: WholeRowProps) {
       return values;
     },
   });
+  const isChanged = hasMoved || row.data === null;
   return (
     <aside className="panel whole-row" aria-label={`Row ${at + 1}`}>
       <header>
@@ -121,10 +135,11 @@ function WholeRow({ id, table, at, print, columns, onClose }: WholeRowProps) {
           Close
         </Button>
       </header>
-      {row.isError && <p role="alert">This row didn't load.</p>}
-      {row.data === null && <p role="alert">This table changed. The rows are up to date now, so choose one again.</p>}
+      {!isChanged && row.isError && <p role="alert">This row didn't load.</p>}
+      {isChanged && <p role="alert">This table changed. The rows are up to date now, so choose one again.</p>}
       <dl>
-        {row.data != null &&
+        {!isChanged &&
+          row.data !== undefined &&
           columns.map((column, position) => (
             <div key={column}>
               <dt>{column}</dt>

@@ -75,6 +75,7 @@ none of those can decide it.
 | A change reads all its files as they were at one moment               | `find` in `src/research/store.ts`, `test/research.test.ts`                      |
 | A row someone opens is the one they saw, or they hear it moved        | `printOf` in `src/research/database.ts`, `verify/journeys/research.spec.ts`     |
 | The parts of a long file are always of one version                    | `placeIn` in `src/server/agent.ts`, `test/research.test.ts`                     |
+| A download that resumes never joins two versions                      | `partIn` in `src/server/research-pages.ts`, `test/research.test.ts`             |
 | Asking for the same new doc twice makes one, even after a delete      | `deleted_artifacts`, `create` in `src/artifacts/store.ts`, `test/hq.test.ts`    |
 | Research is only shared once it has a page of its own                 | `HAS_A_PAGE` in `src/artifacts/store.ts`, `test/research.test.ts`               |
 | Stored files never run, and most only download                        | `src/server/research-pages.ts`, `test/research.test.ts`                         |

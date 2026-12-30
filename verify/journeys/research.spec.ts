@@ -229,6 +229,7 @@ test("rows keep their own numbers while the next page loads, and Next only count
   await expect(page.getByRole("complementary", { name: "Row 1" })).toContainText(firstName!);
   release();
   await expect(data(page)).toContainText("51 to 100 of 120");
+  await expect(page.getByRole("complementary", { name: "Row 1" })).toBeHidden();
   await expect(data(page).getByRole("button", { name: "Row 51", exact: true })).toBeVisible();
   await expect(name).not.toHaveText(firstName!);
 });
@@ -253,6 +254,51 @@ test("a row that moved while someone was looking is never mixed up with another"
   await proof("table-changed");
   await data(page).getByRole("button", { name: "Row 1", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Row 1" })).toContainText("Pear");
+});
+
+test("an open row and its table keep up when an agent changes them", async ({ page, agent, proof }) => {
+  test.setTimeout(60_000);
+  const { id } = await agent.create("Fruit bowl", { "research.json": "{}" });
+  const change = (...statements: ReadonlyArray<string>) =>
+    agent.call("change_research", { id, statements: statements.map((sql) => ({ sql })) });
+  await change(
+    "CREATE TABLE fruit (id INTEGER PRIMARY KEY, name TEXT)",
+    "INSERT INTO fruit VALUES (1, 'Pear'), (2, 'Banana'), (3, 'Lime')",
+  );
+  await page.goto(`/a/${id}`);
+  const rows = data(page).locator("tbody tr");
+  const choose = async (number: number) => {
+    await data(page)
+      .getByRole("button", { name: `Row ${number}`, exact: true })
+      .click();
+    return page.getByRole("complementary", { name: `Row ${number}` });
+  };
+  const second = await choose(2);
+  await expect(second).toContainText("Banana");
+
+  await change("INSERT INTO fruit VALUES (4, 'Plum')");
+  await expect(rows).toHaveCount(4, { timeout: 10_000 });
+  await expect(second).toContainText("Banana");
+  await expect(second.getByRole("alert")).toHaveCount(0);
+
+  await change("DELETE FROM fruit WHERE id = 1");
+  await expect(rows).toHaveText(["12Banana", "23Lime", "34Plum"], { timeout: 10_000 });
+  await expect(second.getByRole("alert")).toContainText("This table changed");
+  await expect(second).not.toContainText("Banana");
+  await proof("open-row-moved");
+
+  const last = await choose(3);
+  await expect(last).toContainText("Plum");
+  await change("UPDATE fruit SET name = 'Fig' WHERE id = 4");
+  await expect(rows).toHaveText(["12Banana", "23Lime", "34Fig"], { timeout: 10_000 });
+  await expect(last.getByRole("alert")).toContainText("This table changed");
+  await expect(last).not.toContainText("Plum");
+
+  await expect(await choose(3)).toContainText("Fig");
+  await change("DELETE FROM fruit WHERE id = 4");
+  await expect(rows).toHaveCount(2, { timeout: 10_000 });
+  await expect(last.getByRole("alert")).toContainText("This table changed");
+  await expect(last).not.toContainText("Fig");
 });
 
 test("nothing is shared before a person has seen what people get", async ({ page, agent, appErrors, proof }) => {

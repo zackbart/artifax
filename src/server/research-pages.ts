@@ -49,17 +49,14 @@ export type Show = "in-place" | "as-text" | "as-download";
 const showFor = (query: URLSearchParams): Show =>
   query.has("text") ? "as-text" : query.has("download") ? "as-download" : "in-place";
 
-const rangeIn = (header: string | null) => (size: number) => {
-  const [, first = "", last = ""] = /^bytes=(\d*)-(\d*)$/.exec(header ?? "") ?? [];
-  if (first === "") {
-    const suffix = Number(last);
-    return last === "" || suffix === 0
-      ? undefined
-      : { offset: Math.max(0, size - suffix), length: Math.min(size, suffix) };
-  }
-  const offset = Number(first);
-  const end = last === "" ? size : Math.min(size, Number(last) + 1);
-  return offset < end ? { offset, length: end - offset } : undefined;
+const partIn = ({ method, headers }: Request, size: number, version: string) => {
+  const [, first = "", last = ""] = /^bytes=(\d*)-(\d*)$/.exec(headers.get("range") ?? "") ?? [];
+  const isForThisVersion = (headers.get("if-range") ?? version) === version;
+  const isBackwards = first !== "" && last !== "" && Number(last) < Number(first);
+  if (method !== "GET" || !isForThisVersion || isBackwards || first + last === "") return undefined;
+  const offset = first === "" ? Math.max(0, size - Number(last)) : Number(first);
+  const end = first === "" || last === "" ? size : Math.min(size, Number(last) + 1);
+  return { offset, length: Math.max(0, end - offset) };
 };
 
 type Failure = ArtifactNotFound | FileNotFound | ResearchRefused | StorageFailure;
@@ -73,11 +70,9 @@ const Asked = Schema.fromJsonString(
 
 export const researchPages = (research: Research["Service"], files: ResearchFiles["Service"]) => {
   const serveFile = Effect.fnUntraced(function* (request: Request, id: string, path: string, show: Show) {
-    const range = rangeIn(request.headers.get("range"));
     const file = yield* files.findOne(id, path);
     const { size, type } = file;
-    const part = range(size);
-    const object = yield* files.open(file, part);
+    const version = `"${file.key}"`;
     const asText = show === "as-text" && READS_AS_TEXT.test(baseOf(type));
     const opens = show !== "as-download" && (asText || OPENS_IN_PLACE.test(baseOf(type)));
     const name = encodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
@@ -86,23 +81,29 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
       "accept-ranges": "bytes",
       "cache-control": "private, no-cache",
       "content-disposition": `${opens ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
-      "content-length": String(part?.length ?? size),
+      "content-length": String(size),
       "content-security-policy": policyFor(type),
       "content-type": servedType(type, asText),
-      "etag": object.httpEtag,
+      "etag": version,
       "referrer-policy": "no-referrer",
       "x-robots-tag": "noindex",
     });
-    if (part !== undefined) {
-      headers.set("content-range", `bytes ${part.offset}-${part.offset + part.length - 1}/${size}`);
+    if (request.headers.get("if-none-match") === version) {
+      headers.delete("content-length");
+      return new Response(null, { status: 304, headers });
     }
-    const isSame = request.headers.get("if-none-match") === object.httpEtag;
-    if (isSame || request.method === "HEAD") {
-      yield* Effect.promise(() => object.body.cancel());
-      if (isSame) headers.delete("content-length");
-      return new Response(null, { status: isSame ? 304 : 200, headers });
+    if (request.method === "HEAD") return new Response(null, { headers });
+    const part = partIn(request, size, version);
+    if (part?.length === 0) {
+      const refusal = plain(416, `The file is only ${size} bytes long.`);
+      refusal.headers.set("content-range", `bytes */${size}`);
+      return refusal;
     }
-    return new Response(object.body, { status: part === undefined ? 200 : 206, headers });
+    const { body } = yield* files.open(file, part);
+    if (part === undefined) return new Response(body, { headers });
+    headers.set("content-length", String(part.length));
+    headers.set("content-range", `bytes ${part.offset}-${part.offset + part.length - 1}/${size}`);
+    return new Response(body, { status: 206, headers });
   });
 
   const answer = Effect.fnUntraced(function* (request: Request, id: string, reader: Reader) {

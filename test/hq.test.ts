@@ -1,6 +1,9 @@
 import { env } from "cloudflare:workers";
+import { Effect } from "effect";
 import { expect, test } from "vitest";
+import { ArtifactStore } from "../src/artifacts/store.ts";
 import { createApp } from "../src/server/app.ts";
+import { docs } from "../src/server/docs.ts";
 import { agentFor } from "../verify/agent.ts";
 import { eavesdrop, homePages, pitch } from "../verify/samples.ts";
 import { APP, options } from "./options.ts";
@@ -109,6 +112,25 @@ test("asking again with the same id gives the same doc, and never brings back a 
     { message: expect.stringContaining("That one was deleted") },
   ]);
   expect(await items(`?ids=${id}`)).toEqual([]);
+});
+
+test("an id that belongs to something else is refused, even when it was taken a moment ago", async () => {
+  const page = await alice.create("Marigold", { "index.html": "<p>x</p>" });
+  const before = await items(`?ids=${page.id}`);
+  const refused = await start(JSON.stringify({ title: "Elm", id: page.id }));
+  const message = "That id already belongs to something that isn't a doc, so nothing was made. Start a new one.";
+  expect([refused.status, await refused.json()]).toEqual([400, { message }]);
+
+  const takenSinceLooking = Effect.gen(function* () {
+    const store = yield* ArtifactStore;
+    const late = docs({ ...store, those: () => Effect.succeed([]) });
+    return yield* Effect.flip(late.start("bob@example.com", { title: "Elm", id: page.id }));
+  });
+  const failure = await Effect.runPromise(
+    takenSinceLooking.pipe(Effect.provide(ArtifactStore.layer(env.DB, env.FILES))),
+  );
+  expect(failure).toMatchObject({ _tag: "InvalidSave", message });
+  expect(await items(`?ids=${page.id}`)).toEqual(before);
 });
 
 test("a request that makes no sense is refused with a reason", async () => {

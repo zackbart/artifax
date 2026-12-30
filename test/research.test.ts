@@ -54,9 +54,9 @@ const upload = async (id: string, path: string, body: Uint8Array | string, heade
 const api = (path: string, init?: RequestInit) =>
   app.fetch(new Request(`${APP}/api/artifacts/${path}`, init as RequestInit<never>));
 
-const open = async (id: string, path: string, headers: Record<string, string> = {}) => {
+const open = async (id: string, path: string, headers: Record<string, string> = {}, method = "GET") => {
   const { contentUrl } = await (await api(id)).json<{ contentUrl: string }>();
-  return app.fetch(new Request(`${contentUrl}_research/files/${path}`, { headers }));
+  return app.fetch(new Request(`${contentUrl}_research/files/${path}`, { method, headers }));
 };
 
 const list = (id: string, wanted: Record<string, string> = {}) =>
@@ -544,7 +544,7 @@ test("a recording can be played from the middle", async () => {
     ["bytes=7-", 206, "789", "bytes 7-9/10"],
     ["bytes=-2", 206, "89", "bytes 8-9/10"],
     ["bytes=0-99", 206, "0123456789", "bytes 0-9/10"],
-    ["bytes=99-", 200, "0123456789", null],
+    ["bytes=5-2", 200, "0123456789", null],
     ["lines=1-2", 200, "0123456789", null],
   ] as const;
   for (const [range, status, body, where] of cases) {
@@ -557,8 +557,54 @@ test("a recording can be played from the middle", async () => {
     ]);
     expect(part.headers.get("content-length")).toBe(String(body.length));
   }
+  for (const range of ["bytes=10-", "bytes=99-120", "bytes=-0"]) {
+    const outside = await open(id, "talk.mp3", { range });
+    expect([outside.status, outside.headers.get("content-range")]).toEqual([416, "bytes */10"]);
+    expect(await outside.text()).toBe("The file is only 10 bytes long.");
+  }
   const etag = (await open(id, "talk.mp3")).headers.get("etag")!;
-  expect((await open(id, "talk.mp3", { "if-none-match": etag })).status).toBe(304);
+  const same = await open(id, "talk.mp3", { "if-none-match": etag, "range": "bytes=99-" });
+  expect([same.status, await same.text()]).toEqual([304, ""]);
+});
+
+test("a download that picks up where it stopped never joins two versions", async () => {
+  const id = await start();
+  const path = "talk.mp3";
+  await upload(id, path, "aaaaaaaaaa");
+  const { link } = await alice.call<{ link: string }>("read_research_file", { id, path });
+  const pickUp = async (version: string, range = "bytes=7-") => {
+    const rest = await app.fetch(new Request(link, { headers: { range, "if-range": version } }));
+    return [rest.status, await rest.text(), rest.headers.get("content-range"), rest.headers.get("content-length")];
+  };
+  const versionNow = async () => (await app.fetch(new Request(link))).headers.get("etag")!;
+  const first = await versionNow();
+  expect(await versionNow()).toBe(first);
+  expect(await pickUp(first)).toEqual([206, "aaa", "bytes 7-9/10", "3"]);
+
+  await upload(id, path, "bbbbbbbbbb");
+  const whole = [200, "bbbbbbbbbb", null, "10"];
+  expect(await pickUp(first)).toEqual(whole);
+  expect(await pickUp(first, "bytes=99-")).toEqual(whole);
+  expect(await pickUp("Wed, 01 Apr 2026 10:00:00 GMT")).toEqual(whole);
+
+  const second = await versionNow();
+  await upload(id, path, "bbbbbbbbbb", { "content-type": "audio/ogg" });
+  expect(await versionNow()).not.toBe(second);
+});
+
+test("asking only about a file describes all of it", async () => {
+  const id = await start();
+  await upload(id, "talk.mp3", "0123456789");
+  const whole = await open(id, "talk.mp3");
+  const about = ["etag", "content-length", "content-type", "accept-ranges", "content-range"];
+  const described = ({ status, headers }: Response) => [status, ...about.map((name) => headers.get(name))];
+  for (const headers of [{}, { range: "bytes=2-4" }, { range: "bytes=99-" }]) {
+    const only = await open(id, "talk.mp3", headers, "HEAD");
+    expect(described(only)).toEqual(described(whole));
+    expect(await only.text()).toBe("");
+  }
+  await whole.text();
+  expect((await open(id, "nope.mp3", {}, "HEAD")).status).toBe(404);
 });
 
 test("replaced and deleted files are cleaned up, and nothing else is", async () => {
