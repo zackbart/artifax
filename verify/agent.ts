@@ -45,6 +45,13 @@ export const agentFor = ({ url, headers = {}, fetch }: AgentOptions) => {
   return {
     connected,
     call,
+    look: async (args: Record<string, unknown>) => {
+      const { content } = await attempt("look_at_artifact", args);
+      const [first, ...rest] = content;
+      if (first?.type !== "text") throw new Error("look_at_artifact answered without words");
+      const pictures = rest.flatMap((part) => (part.type === "image" ? [part.data] : []));
+      return { ...(JSON.parse(first.text) as { shown: string; problems: ReadonlyArray<string> }), pictures };
+    },
     refusal: async (name: string, args?: Record<string, unknown>) => {
       const result = await attempt(name, args);
       if (result.isError !== true) throw new Error(`${name} was allowed`);

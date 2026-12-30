@@ -24,6 +24,7 @@ const Color = Schema.Struct({
 const Font = Schema.Struct({
   name: Schema.String.check(check(FONT_NAME, "Write only the font's name, such as Archivo")),
   use: Schema.optionalKey(Schema.String),
+  fallback: Schema.optionalKey(Schema.Literals(["sans-serif", "serif", "monospace"])),
   weights: Schema.optionalKey(Schema.Array(Weight).check(Schema.isMinLength(1))),
   files: Schema.optionalKey(
     Schema.Array(Schema.Struct({ file: FilePath, weight: Schema.optionalKey(Weight) })).check(Schema.isMinLength(1)),

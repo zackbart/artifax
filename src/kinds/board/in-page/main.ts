@@ -1,4 +1,5 @@
 import "./style.css";
+import type { Size } from "./design.ts";
 import { startRelay } from "./relay.ts";
 
 const MARGIN = 48;
@@ -7,6 +8,7 @@ const LARGEST = 4;
 const STEP = 1.25;
 const WHEEL_SPEED = 0.01;
 const STARTS_DRAGGING_AFTER = 4;
+const TALLEST = 20_000;
 
 const root = document.documentElement;
 const board = document.querySelector<HTMLElement>("main")!;
@@ -14,8 +16,28 @@ const items = [...document.querySelectorAll<HTMLElement>("figure")];
 let zoom = 1;
 let live: HTMLElement | undefined;
 let showsAll = false;
+const firstHeights = new Map([...document.querySelectorAll("iframe")].map((frame) => [frame, frame.offsetHeight]));
 
-const relay = startRelay({ zoomOf: () => zoom, reveal: (frame, rect) => open(frame.closest("figure")!, rect) });
+let isTouched = false;
+
+const resize = (frame: HTMLIFrameElement, { width, height, followsScreen }: Size) => {
+  frame.dataset["artifaxNeeds"] = `${width} ${height}`;
+  if (!frame.hasAttribute("data-fit") || !Number.isFinite(height)) return;
+  if (followsScreen) {
+    frame.removeAttribute("data-fit");
+    frame.style.height = `${firstHeights.get(frame)}px`;
+  } else frame.style.height = `${Math.min(TALLEST, Math.max(1, height))}px`;
+  if (!isTouched) startWhereItWas();
+};
+
+const relay = startRelay({
+  zoomOf: () => zoom,
+  reveal: (frame, rect) => {
+    isTouched = true;
+    open(frame.closest("figure")!, rect);
+  },
+  resize,
+});
 
 const holder = document.createElement("div");
 holder.className = "space";
@@ -102,6 +124,10 @@ addEventListener(
   { passive: false },
 );
 
+for (const name of ["pointerdown", "wheel", "keydown"]) {
+  addEventListener(name, () => (isTouched = true), { capture: true, passive: true });
+}
+
 const isIn = (event: Event, selector: string) =>
   event.target instanceof Element && event.target.closest(selector) !== null;
 
@@ -168,9 +194,10 @@ addEventListener("resize", () => {
 const start = decodeURIComponent(location.hash.slice(1));
 const [, wasZoom, left, top] = /^@([\d.]+),(\d+),(\d+)$/.exec(start) ?? [];
 const wanted = items.find(({ id }) => id === start);
-if (wanted !== undefined) open(wanted);
-else if (wasZoom === undefined) showAll();
-else {
+const startWhereItWas = () => {
+  if (wanted !== undefined) return open(wanted);
+  if (wasZoom === undefined) return showAll();
   setZoom(Number(wasZoom));
   scrollTo({ left: Number(left), top: Number(top), behavior: "instant" });
-}
+};
+startWhereItWas();

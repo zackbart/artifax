@@ -7,6 +7,7 @@ export interface Env {
   readonly DB: D1Database;
   readonly FILES: R2Bucket;
   readonly ASSETS: Fetcher;
+  readonly BROWSER: Fetcher;
   readonly APP_ORIGIN: string;
   readonly CONTENT_ORIGIN: string;
   readonly CONTENT_LINK_KEY: string;
@@ -23,6 +24,7 @@ const appFor = (env: Env) =>
     db: env.DB,
     files: env.FILES,
     assets: env.ASSETS,
+    browser: env.BROWSER,
     appOrigin: env.APP_ORIGIN,
     contentOrigin: env.CONTENT_ORIGIN,
     linkKey: env.CONTENT_LINK_KEY,

@@ -1,5 +1,5 @@
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import { type Kind, pathsOf } from "./kind.ts";
+import { type Kind, PAGE_WIDTH, pathsOf, viewOfPage } from "./kind.ts";
 import { problemsIn } from "./problems.ts";
 
 export const page: Kind = {
@@ -10,7 +10,7 @@ export const page: Kind = {
   sources: () => [ENTRY_PATH],
   isFragment: () => false,
   isHidden: () => false,
-  holdsPages: false,
+  view: (_, { path = ENTRY_PATH, width = PAGE_WIDTH }) => viewOfPage(path, width),
   problems: async (opened) => {
     const saved = new Set(pathsOf(opened));
     const found = [...opened.texts].map(([path, html]) => problemsIn(path, new Response(html), saved));

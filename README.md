@@ -17,6 +17,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Open it, and see changes arrive without a refresh
 - [x] See everything your team has, newest first
 - [x] Let agents make, read, change and delete pages
+- [x] Let agents look at pictures of what they made, and hear what's broken or cut off
 - [x] Comment on any part of a page, and ask an agent to handle the comments
 - [x] Make slides, present them full screen and save them as a PDF
 - [x] Keep a brand kit: colors, fonts, logos and rules that agents bring into new work

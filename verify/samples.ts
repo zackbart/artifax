@@ -56,7 +56,7 @@ export const eavesdrop = {
       { name: "Ink", value: "rgb(29 43 36)", use: "Text" },
     ],
     fonts: [
-      { name: "Fraunces", use: "Headings", weights: [400, 700] },
+      { name: "Fraunces", use: "Headings", weights: [400, 700], fallback: "serif" },
       { name: "Eave Sans", use: "Everything else", files: [{ file: "fonts/eave.woff2", weight: 400 }] },
     ],
     logos: [
@@ -86,8 +86,8 @@ export const homePages = {
         title: "Home page",
         note: "Two directions for the first screen.",
         items: [
-          { file: "home-a.html", title: "A, quiet", height: 1200 },
-          { file: "home-b.html", title: "B, warm", height: 1200 },
+          { file: "home-a.html", title: "A, quiet" },
+          { file: "home-b.html", title: "B, warm" },
         ],
       },
       {

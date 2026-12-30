@@ -1,5 +1,5 @@
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { escapeHtml, type Kind, type Opened, parseJson, pathsOf } from "../kind.ts";
+import { escapeHtml, type Kind, type Opened, parseJson, pathsOf, type Seen, type View } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
 
 const DECK_PATH = "deck.json";
@@ -119,16 +119,42 @@ const problems = async (opened: Opened) => {
   ];
 };
 
+const cutOff = ({ boxes }: Seen) =>
+  boxes
+    .filter(({ width, height, needsWidth, needsHeight }) => needsWidth > width + 1 || needsHeight > height + 1)
+    .map(
+      ({ id, needsWidth, needsHeight }) =>
+        `${fileOf(id)} is cut off: what's on it needs ${needsWidth} by ${needsHeight}, and a slide is 1920 by 1080. Leave it only if it's decoration.`,
+    );
+
+const ALL_SLIDES: View = {
+  page: ENTRY_PATH,
+  width: 1000,
+  height: 1119,
+  perPicture: 1119,
+  scale: 1,
+  hide: "artifax-controls",
+  boxes: ".slide",
+  remarks: cutOff,
+};
+
+const ONE_SLIDE = { width: 1968, height: 1128, perPicture: 1080, scale: 0.75 };
+
 const isPart = (path: string) => path === DECK_PATH || SLIDE_FILE.test(path);
 
 export const slides: Kind = {
-  guide: `For slides, ${DECK_PATH} is {"slides":["cover","plan"]}, in order. Each name is a file, slides/cover.html, with only the HTML that goes on that slide. An optional ${STYLE_PATH} styles all of them; #cover styles one, and .slide is the slide itself. artifax shows, presents and prints them, so don't build any of that. A slide is 1920 by 1080 pixels and cuts off what doesn't fit: keep text at 32px or more and leave room at the edges, because artifax can't tell you when something is cut off. Write addresses in a slide from the top folder, such as assets/logo.png.`,
+  guide: `For slides, ${DECK_PATH} is {"slides":["cover","plan"]}, in order. Each name is a file, slides/cover.html, with only the HTML that goes on that slide. An optional ${STYLE_PATH} styles all of them; #cover styles one, and .slide is the slide itself. artifax shows, presents and prints them, so don't build any of that. A slide is 1920 by 1080 pixels and cuts off what doesn't fit: keep text at 32px or more and leave room at the edges. look_at_artifact says when something is cut off. Write addresses in a slide from the top folder, such as assets/logo.png.`,
   assets: [SCRIPT, LOOK],
   makes: [ENTRY_PATH],
   make: (opened) => read(opened).page,
   sources: (paths) => paths.filter(isPart),
   isFragment: (path) => SLIDE_FILE.test(path),
   isHidden: isPart,
-  holdsPages: false,
+  view: (_, { path }) => {
+    const [, name] = SLIDE_FILE.exec(path ?? "") ?? [];
+    return name === undefined
+      ? ALL_SLIDES
+      : { ...ALL_SLIDES, ...ONE_SLIDE, page: `${ENTRY_PATH}#${name}`, only: `#${name}` };
+  },
   problems,
 };

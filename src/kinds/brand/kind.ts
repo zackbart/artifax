@@ -1,6 +1,6 @@
 import { Result } from "effect";
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { type Kind, type Opened, pathsOf, readerOf } from "../kind.ts";
+import { type Kind, type Opened, pathsOf, readerOf, viewOfPage } from "../kind.ts";
 import { Brand } from "./model.ts";
 import { brandPage, emptyBrandPage } from "./page.ts";
 import { brandStyle, colorName, fontName } from "./style.ts";
@@ -14,7 +14,7 @@ const EXAMPLE = JSON.stringify({
   about: "One or two sentences on who they are",
   colors: [{ name: "Forest", value: "#1d3b2e", use: "Backgrounds and headings" }],
   fonts: [
-    { name: "Archivo", use: "Headings", weights: [400, 700] },
+    { name: "Fraunces", use: "Headings", weights: [400, 700], fallback: "serif" },
     { name: "Acme Sans", use: "Text", files: [{ file: "fonts/acme.woff2", weight: 400 }] },
   ],
   logos: [{ name: "Main logo", file: "logos/main.svg", on: "Forest", use: "Anywhere there's room" }],
@@ -57,7 +57,7 @@ const problems = async (opened: Opened) => {
 };
 
 export const brand: Kind = {
-  guide: `For a brand kit, ${BRAND_PATH} holds a brand's real colors, fonts, logos and voice, like this: ${EXAMPLE}. Everything but colors is optional, and a font without files comes from Google Fonts. artifax draws the page and makes ${STYLE_PATH} from it, which loads the fonts and names each value, such as ${colorName("Forest")} and ${fontName("Archivo")}. Take values from the brand's own files or website, never a guess.`,
+  guide: `For a brand kit, ${BRAND_PATH} holds a brand's real colors, fonts, logos and voice, like this: ${EXAMPLE}. Everything but colors is optional, and a font without files comes from Google Fonts. artifax draws the page and makes ${STYLE_PATH} from it, which loads the fonts and names each value, such as ${colorName("Forest")} and ${fontName("Fraunces")}. Take values from the brand's own files or website, never a guess.`,
   assets: [SCRIPT, LOOK],
   makes: [ENTRY_PATH, STYLE_PATH],
   make: (opened, path) => {
@@ -71,6 +71,6 @@ export const brand: Kind = {
   sources: () => [BRAND_PATH],
   isFragment: () => false,
   isHidden: () => false,
-  holdsPages: false,
+  view: (_, { width = 1280 }) => viewOfPage(ENTRY_PATH, width),
   problems,
 };

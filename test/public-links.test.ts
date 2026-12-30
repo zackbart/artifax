@@ -1,18 +1,12 @@
-import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { agentFor, type Saved } from "../verify/agent.ts";
+import { APP, options } from "./options.ts";
 
-const APP = "https://pages.example.com";
-const CONTENT = "https://pages-content.example.net";
+const { contentOrigin: CONTENT } = options;
 
 const app = createApp({
-  db: env.DB,
-  files: env.FILES,
-  assets: { fetch: async () => new Response("") } as unknown as Fetcher,
-  appOrigin: APP,
-  contentOrigin: CONTENT,
-  linkKey: "test-key-test-key-test-key-test-key",
+  ...options,
   identify: async (request) =>
     request.headers.has("x-test-user") ? { ok: true, author: "alice@example.com" } : { ok: false, status: 401 },
 });

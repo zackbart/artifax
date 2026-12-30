@@ -1,20 +1,10 @@
-import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { agentFor } from "../verify/agent.ts";
 import { homePages } from "../verify/samples.ts";
+import { APP, options } from "./options.ts";
 
-const APP = "https://pages.example.com";
-
-const app = createApp({
-  db: env.DB,
-  files: env.FILES,
-  assets: { fetch: async () => new Response("") } as unknown as Fetcher,
-  appOrigin: APP,
-  contentOrigin: "https://pages-content.example.net",
-  linkKey: "test-key-test-key-test-key-test-key",
-  identify: async () => ({ ok: true, author: "alice@example.com" }),
-});
+const app = createApp(options);
 
 const alice = agentFor({
   url: APP,
@@ -41,7 +31,7 @@ test("a board shows every design at the size it was given", async () => {
   expect(html).toContain("<title>Home &lt;pages></title>");
   expect(
     html.match(/<iframe src="home-a\.html"[^>]*style="[^"]*"/g)?.map((frame) => /style.*/.exec(frame)?.[0]),
-  ).toEqual(['style="width: 1440px; height: 1200px"', 'style="width: 390px; height: 844px"']);
+  ).toEqual(['style="width: 1440px; height: 900px"', 'style="width: 390px; height: 844px"']);
   expect(html.match(/<figure id="[^"]+"/g)).toEqual([
     '<figure id="item-home-a"',
     '<figure id="item-home-b"',
@@ -49,6 +39,15 @@ test("a board shows every design at the size it was given", async () => {
     '<figure id="item-home-b-390"',
     '<figure id="item-dark-480"',
   ]);
+});
+
+test("an agent reads files artifax makes, as well as the ones it saved", async () => {
+  const { id } = await alice.create("Home", homePages);
+  const { files } = await alice.call<{ files: Array<{ path: string; text?: string }> }>("read_artifact", {
+    id,
+    paths: ["index.html"],
+  });
+  expect(files.find(({ path }) => path === "index.html")?.text).toContain('src="home-a.html"');
 });
 
 test("only the designs on a board can be framed by it, and they stay sealed", async () => {

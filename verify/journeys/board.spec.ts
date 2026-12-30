@@ -13,6 +13,10 @@ test("someone looks over a board, then opens one design and uses it", async ({ p
   await expect(design(page, "home-a").getByRole("heading", { name: "Clean gutters" })).toBeVisible();
   await expect(design(page, "home-b-390").getByRole("heading", { name: "Your gutters" })).toBeVisible();
   await expect(zoom(page)).toHaveText(/^[34]\d%$/);
+  const spare = await design(page, "home-a")
+    .locator("html")
+    .evaluate((root) => innerHeight - root.scrollHeight);
+  expect(spare).toBe(0);
   await proof("all of it");
 
   await board.getByRole("button", { name: "A, quiet" }).click();
@@ -39,6 +43,13 @@ test("someone moves around by dragging and zooms to where they point", async ({ 
   const board = pageContent(page);
   await expect(zoom(page)).toHaveText(/^[34]\d%$/);
   const target = board.locator("#item-home-b");
+  await expect
+    .poll(() =>
+      design(page, "home-b")
+        .locator("html")
+        .evaluate((root) => Math.floor(innerHeight - root.getBoundingClientRect().height)),
+    )
+    .toBe(0);
   const middleOf = async () => {
     const box = (await target.boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };

@@ -95,6 +95,7 @@ const live: Env = {
   DB: env.DB,
   FILES: env.FILES,
   ASSETS: { fetch: async () => new Response("page") } as unknown as Fetcher,
+  BROWSER: { fetch: async () => new Response("") } as unknown as Fetcher,
   APP_ORIGIN: "https://pages.example.com",
   CONTENT_ORIGIN: "https://pages-content.example.net",
   CONTENT_LINK_KEY: "test-key-test-key-test-key-test-key",

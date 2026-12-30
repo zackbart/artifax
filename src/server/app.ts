@@ -8,6 +8,7 @@ import { BRIDGE_PATH } from "../bridge/path.ts";
 import { CommentStore } from "../comments/store.ts";
 import { PUT_IN_PAGES } from "../kinds/index.ts";
 import { agentLayer } from "./agent.ts";
+import type { Browser } from "./camera.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
 import type { Identify } from "./identity.ts";
@@ -16,6 +17,7 @@ export interface AppOptions {
   readonly db: D1Database;
   readonly files: R2Bucket;
   readonly assets: Fetcher;
+  readonly browser: Browser;
   readonly appOrigin: string;
   readonly contentOrigin: string;
   readonly linkKey: string;

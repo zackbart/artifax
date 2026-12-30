@@ -15,6 +15,7 @@ import { ArtifactStore } from "../artifacts/store.ts";
 import { agentName, writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
+import { type Browser, takePictures } from "./camera.ts";
 import { Content } from "./content.ts";
 import { openFile } from "./open-file.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
@@ -26,9 +27,9 @@ const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).j
 
 const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
-A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with list_artifacts, read brand.json and follow it. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
+A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with list_artifacts, read brand.json and brand.css, which artifax makes from it, and follow them. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
 
-After creating or updating one, fix anything listed in problems, then give the person its link.`;
+After creating or updating one, fix anything listed in problems, look at it with look_at_artifact if its looks changed, then give the person its link.`;
 
 const FILES = `Each file is a relative path with its text, an upload from create_upload_link, or the artifact to copy it from. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
 
@@ -72,6 +73,8 @@ class NotText extends Schema.TaggedError<NotText>()("NotText", { path: Schema.St
     return `${this.path} isn't text, so it can't be read here. To change it, save a new file at the same path.`;
   }
 }
+
+class CannotLook extends Schema.TaggedError<CannotLook>()("CannotLook", { message: Schema.String }) {}
 
 const ListArtifacts = Tool.make("list_artifacts", {
   description: "List every artifact on the team, newest change first.",
@@ -133,6 +136,31 @@ const UpdateArtifact = Tool.make("update_artifact", {
   dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false);
+
+const LookAtArtifact = Tool.make("look_at_artifact", {
+  description:
+    "See pictures of an artifact as people see it, along with script errors, missing files and anything cut off. Look after you make or change how something looks, fix what's wrong, then look again. For slides, name a file such as slides/cover.html to see that one up close. For a design board, name a design's file to see it at full size. Check a page at a width of 390 to see it on a phone.",
+  parameters: Schema.Struct({
+    id: Id,
+    path: Schema.optionalKey(Path).annotate({
+      description: "An HTML file in the artifact. Leave it out to see the whole thing.",
+    }),
+    width: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: 2560 }))).annotate({
+      description: "How wide the screen is. Slides are always 1920.",
+    }),
+    from: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+      description: "How many pixels down to start, for the rest of a long page",
+    }),
+  }),
+  success: Schema.Struct({
+    pictures: Schema.Array(Schema.Uint8ArrayFromBase64),
+    shown: Schema.String,
+    problems: Schema.Array(Schema.String),
+  }),
+  failure: Schema.Union([ArtifactNotFound, FileNotFound, CannotLook]),
+})
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.OpenWorld, false);
 
 const DeleteArtifact = Tool.make("delete_artifact", {
@@ -203,6 +231,7 @@ const Tools = Toolkit.make(
   CreateArtifact,
   CopyArtifact,
   UpdateArtifact,
+  LookAtArtifact,
   DeleteArtifact,
   CreateUploadLink,
   ListComments,
@@ -231,7 +260,7 @@ const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
 
 const withPublicLink = (publicLink: string | null) => (publicLink === null ? {} : { publicLink });
 
-const handlers = (appOrigin: string) =>
+const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
   Tools.toLayer(
     Effect.gen(function* () {
       const store = yield* ArtifactStore;
@@ -298,8 +327,8 @@ const handlers = (appOrigin: string) =>
       );
 
       const readText = Effect.fnUntraced(function* (id: string, path: string) {
-        const { object } = yield* store.open(id, path);
-        const bytes = yield* Effect.promise(() => object.arrayBuffer());
+        const { body } = yield* open(id, path);
+        const bytes = yield* Effect.promise(() => new Response(body).arrayBuffer());
         return yield* Effect.try({
           try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
           catch: () => new NotText({ path }),
@@ -324,10 +353,15 @@ const handlers = (appOrigin: string) =>
             );
             return {
               ...summary(artifact),
-              files: files.map((file) => {
-                const text = texts.get(file.path);
-                return text === undefined ? file : { ...file, text };
-              }),
+              files: [
+                ...files.map((file) => {
+                  const text = texts.get(file.path);
+                  return text === undefined ? file : { ...file, text };
+                }),
+                ...[...texts]
+                  .filter(([path]) => !files.some((file) => file.path === path))
+                  .map(([path, text]) => ({ path, size: new TextEncoder().encode(text).length, text })),
+              ],
             };
           },
           Effect.catchTag("StorageFailure", Effect.die),
@@ -356,6 +390,32 @@ const handlers = (appOrigin: string) =>
           },
           Effect.catchTag("StorageFailure", Effect.die),
         ),
+        look_at_artifact: Effect.fnUntraced(
+          function* ({ id, from = 0, ...wanted }) {
+            const artifact = yield* store.get(id);
+            const kind = KINDS[artifact.main];
+            const { path } = wanted;
+            if (path !== undefined && !kind.makes.includes(path)) {
+              if (!artifact.files.some((file) => file.path === path)) return yield* new FileNotFound({ id, path });
+              if (!isHtml(path)) return yield* new CannotLook({ message: `${path} isn't a page. Name an HTML file.` });
+            }
+            const texts = yield* store.texts(id, kind.sources(artifact.files.map((file) => file.path)));
+            const view = kind.view({ artifact, texts }, wanted);
+            const address = yield* content.link(id);
+            const { seen, to, pictures, errors } = yield* Effect.tryPromise({
+              try: () => takePictures(browser, address, view, from),
+              catch: () =>
+                new CannotLook({ message: "The browser that takes pictures is busy. Try again in a minute." }),
+            });
+            const rest = to < seen.height ? ` Look again with from: ${to} to see more.` : "";
+            return {
+              pictures,
+              shown: `${from} to ${to} of ${seen.height} pixels down, on a screen ${view.width} wide.${rest}`,
+              problems: [...view.remarks(seen), ...errors],
+            };
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
         delete_artifact: ({ id }) =>
           store.remove(id).pipe(Effect.as({ deleted: id }), Effect.catchTag("StorageFailure", Effect.die)),
         list_comments: ({ id, resolved = false }) =>
@@ -377,12 +437,24 @@ const handlers = (appOrigin: string) =>
     }),
   );
 
-export const agentLayer = (options: { readonly appOrigin: string }) =>
+interface AgentLayerOptions {
+  readonly appOrigin: string;
+  readonly browser: Browser;
+}
+
+export const agentLayer = (options: AgentLayerOptions) =>
   McpServer.layerHttpRequestScoped({
     name: "artifax",
     version: "1",
     instructions: INSTRUCTIONS,
     path: AGENT_PATH,
     protocols: [McpProtocol.v2026_07_28],
-    registrations: McpServer.toolkit(Tools).pipe(Layer.provide(handlers(options.appOrigin))),
+    registrations: McpServer.toolkit(Tools, {
+      content: {
+        look_at_artifact: ({ pictures, ...rest }) => [
+          { type: "text", text: JSON.stringify(rest) },
+          ...pictures.map((data) => ({ type: "image" as const, data, mimeType: "image/jpeg" })),
+        ],
+      },
+    }).pipe(Layer.provide(handlers(options))),
   });

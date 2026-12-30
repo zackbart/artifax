@@ -62,21 +62,20 @@ const HTML = TYPES["html"];
 
 type Insert = (content: string, options: { readonly html: true }) => unknown;
 
-const BRIDGE = `<script src="${BRIDGE_PATH}"></script>`;
-
-const withBridge = (page: Response) => {
+const withScripts = (page: Response, paths: ReadonlyArray<string>) => {
+  const scripts = paths.map((path) => `<script src="${path}"></script>`).join("");
   let isIn = false;
   const putBefore = (place: { readonly tagName: string; before: Insert; prepend: Insert }) => {
     if (isIn || place.tagName === "html") return;
     isIn = true;
-    if (place.tagName === "head") place.prepend(BRIDGE, { html: true });
-    else place.before(BRIDGE, { html: true });
+    if (place.tagName === "head") place.prepend(scripts, { html: true });
+    else place.before(scripts, { html: true });
   };
   return new HTMLRewriter()
     .on("*", { element: putBefore })
     .onDocument({
       end: (document) => {
-        if (!isIn) document.append(BRIDGE, { html: true });
+        if (!isIn) document.append(scripts, { html: true });
       },
     })
     .transform(page);
@@ -194,12 +193,13 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
 
     return yield* open(artifactId, path.value).pipe(
       Effect.map(({ etag, body, main }) => {
-        const isOnABoard = KINDS[main].holdsPages && path.value !== ENTRY_PATH;
+        const { scriptInFramedPages: framed } = KINDS[main];
+        const isFramed = framed !== undefined && path.value !== ENTRY_PATH;
         const type = typeOf(path.value);
         const headers = new Headers({
           "access-control-allow-origin": "*",
           "cache-control": "private, no-cache",
-          "content-security-policy": policy(isOnABoard ? undefined : options.appOrigin),
+          "content-security-policy": policy(isFramed ? undefined : options.appOrigin),
           "content-type": type,
           etag,
           "referrer-policy": "no-referrer",
@@ -211,7 +211,8 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         }
         if (request.method === "HEAD") return new Response(null, { headers });
         const file = new Response(body, { headers });
-        return type === HTML && reader === "team" ? withBridge(file) : file;
+        const scripts = [...(reader === "team" ? [BRIDGE_PATH] : []), ...(isFramed ? [framed] : [])];
+        return type === HTML && scripts.length > 0 ? withScripts(file, scripts) : file;
       }),
       Effect.catchTags({
         ArtifactNotFound: ({ message }) => Effect.succeed(plain(404, message)),

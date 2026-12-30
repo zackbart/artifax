@@ -1,18 +1,13 @@
-import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { agentFor } from "../verify/agent.ts";
+import { APP, options } from "./options.ts";
 
-const APP = "https://pages.example.com";
-const CONTENT = "https://pages-content.example.net";
+const { contentOrigin: CONTENT } = options;
 
 const app = createApp({
-  db: env.DB,
-  files: env.FILES,
+  ...options,
   assets: { fetch: async () => new Response("<!doctype html>") } as unknown as Fetcher,
-  appOrigin: APP,
-  contentOrigin: CONTENT,
-  linkKey: "test-key-test-key-test-key-test-key",
   identify: async (request) => {
     const author = request.headers.get("x-test-user");
     if (author === "keys-down@example.com") return { ok: false, status: 503 };
@@ -129,11 +124,12 @@ test("an agent finds every action described, and only reading is marked safe", a
     "delete_artifact",
     "list_artifacts",
     "list_comments",
+    "look_at_artifact",
     "read_artifact",
     "reply_to_comment",
     "update_artifact",
   ]);
-  expect(safe.toSorted()).toEqual(["list_artifacts", "list_comments", "read_artifact"]);
+  expect(safe.toSorted()).toEqual(["list_artifacts", "list_comments", "look_at_artifact", "read_artifact"]);
   expect(destructive.filter((name) => !safe.includes(name)).toSorted()).toEqual(["delete_artifact", "update_artifact"]);
   for (const tool of tools) expect(tool.description?.length).toBeGreaterThan(40);
 });
@@ -237,4 +233,12 @@ test("no API response can act as a page, whatever it carries", async () => {
     expect(response.headers.get("content-security-policy")).toContain("sandbox");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   }
+});
+
+test("an agent hears why it can't look, and what to do about it", async () => {
+  const { id } = await create();
+  expect(await bob.refusal("look_at_artifact", { id })).toContain("Try again in a minute");
+  expect(await bob.refusal("look_at_artifact", { id, path: "css/site.css" })).toContain("Name an HTML file");
+  expect(await bob.refusal("look_at_artifact", { id, path: "gone.html" })).toContain("There is no gone.html");
+  expect(await bob.refusal("look_at_artifact", { id: "missing" })).toContain("There is no artifact missing");
 });

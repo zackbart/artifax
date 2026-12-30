@@ -45,8 +45,10 @@ none of those can decide it.
 | One broken slide is named, not blamed on the ones after it            | `src/kinds/slides`, `test/slides.test.ts`                                       |
 | A slide is always 1920 by 1080, on screen and in the PDF              | `src/kinds/slides/in-page`, `verify/journeys/slides.spec.ts`                    |
 | A brand kit can't put anything but colors and fonts in `brand.css`    | `src/kinds/brand/model.ts`, `test/brand.test.ts`                                |
-| Only a board can frame an artifact's pages, and they stay sealed      | `holdsPages` on each kind, `test/board.test.ts`                                 |
+| Only a board can frame an artifact's pages, and they stay sealed      | `scriptInFramedPages` on each kind, `test/board.test.ts`                        |
+| A board shows all of a design, and says when it can't                 | `src/kinds/board/in-page/design.ts`, `verify/journeys/looking.spec.ts`          |
 | A pin on a design stays with it at every zoom                         | `src/kinds/board/in-page/relay.ts`, `verify/journeys/board.spec.ts`             |
+| Agents see the real thing, blank frames and all errors included       | `src/server/camera.ts`, `verify/journeys/looking.spec.ts`                       |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
 | Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
 | `dev/worker.ts` skips sign-in but only answers on localhost           | its origins are built from `localhost` and `127.0.0.1`                          |

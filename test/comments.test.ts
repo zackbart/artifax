@@ -3,16 +3,11 @@ import { expect, test } from "vitest";
 import type { Anchor, Thread } from "../src/comments/model.ts";
 import { createApp } from "../src/server/app.ts";
 import { agentFor } from "../verify/agent.ts";
-
-const APP = "https://pages.example.com";
+import { APP, options } from "./options.ts";
 
 const app = createApp({
-  db: env.DB,
-  files: env.FILES,
+  ...options,
   assets: { fetch: async () => new Response("bridge") } as unknown as Fetcher,
-  appOrigin: APP,
-  contentOrigin: "https://pages-content.example.net",
-  linkKey: "test-key-test-key-test-key-test-key",
   identify: async (request) => ({ ok: true, author: request.headers.get("x-test-user") ?? "alice@example.com" }),
 });
 

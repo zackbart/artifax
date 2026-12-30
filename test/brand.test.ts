@@ -1,20 +1,10 @@
-import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { agentFor, type Saved } from "../verify/agent.ts";
 import { eavesdrop } from "../verify/samples.ts";
+import { APP, options } from "./options.ts";
 
-const APP = "https://pages.example.com";
-
-const app = createApp({
-  db: env.DB,
-  files: env.FILES,
-  assets: { fetch: async () => new Response("") } as unknown as Fetcher,
-  appOrigin: APP,
-  contentOrigin: "https://pages-content.example.net",
-  linkKey: "test-key-test-key-test-key-test-key",
-  identify: async () => ({ ok: true, author: "alice@example.com" }),
-});
+const app = createApp(options);
 
 const alice = agentFor({
   url: APP,
@@ -49,7 +39,7 @@ test("a brand kit makes its own page and a stylesheet other work can use", async
   --color-paper: #f7f4ec;
   --color-copper: #b5622d;
   --color-ink: rgb(29 43 36);
-  --font-fraunces: "Fraunces", system-ui, sans-serif;
+  --font-fraunces: "Fraunces", serif;
   --font-eave-sans: "Eave Sans", system-ui, sans-serif;
 }
 `);

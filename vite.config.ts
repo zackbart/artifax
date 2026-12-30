@@ -5,6 +5,7 @@ const IN_PAGES = {
   "bridge": "src/bridge/main.ts",
   "slides": "src/kinds/slides/in-page/main.ts",
   "board": "src/kinds/board/in-page/main.ts",
+  "design": "src/kinds/board/in-page/design.ts",
   "brand-page": "src/kinds/brand/in-page/main.ts",
 };
 

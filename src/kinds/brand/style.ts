@@ -4,6 +4,9 @@ import type { Brand, Font } from "./model.ts";
 export const colorName = (name: string) => `--color-${slug(name)}`;
 export const fontName = (name: string) => `--font-${slug(name)}`;
 
+const family = ({ name, fallback = "sans-serif" }: Font) =>
+  `"${name}", ${fallback === "sans-serif" ? "system-ui, sans-serif" : fallback}`;
+
 const GOOGLE = "https://fonts.googleapis.com/css2";
 const cssString = (text: string) => `"${text.replaceAll('"', "%22")}"`;
 
@@ -21,7 +24,7 @@ const fromFiles = ({ name, files = [] }: Font) =>
 export const brandStyle = ({ colors, fonts = [] }: Brand) => {
   const names = [
     ...colors.map(({ name, value }) => `  ${colorName(name)}: ${value};`),
-    ...fonts.map(({ name }) => `  ${fontName(name)}: "${name}", system-ui, sans-serif;`),
+    ...fonts.map((font) => `  ${fontName(font.name)}: ${family(font)};`),
   ];
   return [
     ...fonts.filter(({ files }) => files === undefined).map(fromGoogle),

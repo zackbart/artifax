@@ -1,13 +1,14 @@
 import { Result } from "effect";
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { isHtml, type Kind, pathsOf, readerOf } from "../kind.ts";
+import { type Box, isHtml, type Kind, PAGE_WIDTH, pathsOf, readerOf, screenHeight, viewOfPage } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
-import { Board } from "./model.ts";
+import { Board, type Item } from "./model.ts";
 import { boardPage } from "./page.ts";
 
 const BOARD_PATH = "board.json";
 const SCRIPT = "/board.js";
 const LOOK = "/board.css";
+const IN_DESIGNS = "/design.js";
 
 const EXAMPLE = JSON.stringify({
   rows: [
@@ -15,7 +16,7 @@ const EXAMPLE = JSON.stringify({
       title: "Home page",
       note: "Two directions",
       items: [
-        { file: "home-a.html", title: "A, quiet", height: 2400 },
+        { file: "home-a.html", title: "A, quiet", note: "Leads with the price" },
         { file: "home-a.html", title: "A on a phone", width: 390 },
         { file: "shots/today.png", title: "Today", width: 600 },
       ],
@@ -27,9 +28,25 @@ const read = readerOf(Board, BOARD_PATH);
 
 const filesOn = ({ rows }: Board) => new Set(rows.flatMap(({ items }) => items.map(({ file }) => file)));
 
+const remarksOn = ({ id, width, height, needsWidth, needsHeight }: Box, items: ReadonlyArray<Item>) => {
+  const name = `${id} at ${width} wide`;
+  const hasHeight = items.some(
+    (item) => item.file === id && (item.width ?? PAGE_WIDTH) === width && item.height !== undefined,
+  );
+  const fix = hasHeight
+    ? `leave its height out of ${BOARD_PATH}`
+    : "stop sizing things in it with vh, which makes it grow with the screen";
+  return [
+    ...(needsWidth > width + 1 ? [`${name} needs ${needsWidth}, so people have to scroll sideways.`] : []),
+    ...(needsHeight > height + 1
+      ? [`${name} shows only the top ${height} of its ${needsHeight} pixels. To show all of it, ${fix}.`]
+      : []),
+  ];
+};
+
 export const board: Kind = {
-  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. A page is 1440 wide unless you give a width. Give the height of the whole design to show all of it, and then don't size anything in it with vh. Keep what designs share, such as brand.css, in one file they all link to.`,
-  assets: [SCRIPT, LOOK],
+  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. A page is 1440 wide unless you give a width. The board shows all of a design, however long it is; give a height only to show just the top. Don't size anything in a design with vh, because then the board can only show its first screen. Use title and note to say what's different about each one. Keep what designs share, such as brand.css, in one file they all link to.`,
+  assets: [SCRIPT, LOOK, IN_DESIGNS],
   makes: [ENTRY_PATH],
   make: ({ artifact, texts }) => {
     const found = read(texts.get(BOARD_PATH));
@@ -44,7 +61,37 @@ export const board: Kind = {
     const found = read(main);
     return Result.isFailure(found) || !filesOn(found.success).has(path);
   },
-  holdsPages: true,
+  scriptInFramedPages: IN_DESIGNS,
+  view: ({ texts }, { path = ENTRY_PATH, width }) => {
+    const found = read(texts.get(BOARD_PATH));
+    const items = Result.isSuccess(found) ? found.success.rows.flatMap((row) => row.items) : [];
+    if (path === ENTRY_PATH) {
+      return {
+        ...viewOfPage(path, width ?? 1600),
+        hide: ".controls",
+        boxes: "iframe[data-artifax-page]",
+        drawsPagesInside: true,
+        remarks: ({ boxes }) => boxes.flatMap((box) => remarksOn(box, items)),
+      };
+    }
+    const shown = items.find(
+      (item) => item.file === path && (item.width ?? PAGE_WIDTH) === (width ?? item.width ?? PAGE_WIDTH),
+    );
+    const wide = width ?? shown?.width ?? PAGE_WIDTH;
+    const tall = shown?.height ?? screenHeight(wide);
+    const view = viewOfPage(path, wide, tall);
+    return {
+      ...view,
+      remarks: (seen) => [
+        ...view.remarks(seen),
+        ...(shown !== undefined && seen.height > tall + 1
+          ? [
+              `The board shows the top ${tall} of this design's ${seen.height} pixels. To show all of it, leave its height out of ${BOARD_PATH}.`,
+            ]
+          : []),
+      ],
+    };
+  },
   problems: async (opened) => {
     const saved = new Set(pathsOf(opened));
     const pages = [...opened.texts].filter(([path]) => isHtml(path));

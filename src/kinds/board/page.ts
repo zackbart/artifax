@@ -1,10 +1,8 @@
 import { FRAME_SANDBOX } from "../../frame.ts";
-import { escapeHtml, isHtml, slug } from "../kind.ts";
+import { escapeHtml, isHtml, PAGE_WIDTH, screenHeight, slug } from "../kind.ts";
 import { type Board, isVideo, type Item } from "./model.ts";
 
-const PAGE_WIDTH = 1440;
 const PICTURE_WIDTH = 400;
-const PHONE_WIDTH = 500;
 
 const nameOf = (file: string) => (file.split("/").at(-1) ?? file).replace(/\.[^.]+$/, "");
 
@@ -14,8 +12,8 @@ const show = ({ file, width, height }: Item, name: string) => {
   const address = addressOf(file);
   if (isHtml(file)) {
     const wide = width ?? PAGE_WIDTH;
-    const tall = height ?? (wide <= PHONE_WIDTH ? 844 : 900);
-    return `<iframe src="${address}" title="${name}" data-artifax-page="${escapeHtml(file)}" data-width="${wide}" sandbox="${FRAME_SANDBOX}" style="width: ${wide}px; height: ${tall}px"></iframe>`;
+    const tall = height ?? screenHeight(wide);
+    return `<iframe src="${address}" title="${name}" data-artifax-page="${escapeHtml(file)}" data-width="${wide}"${height === undefined ? " data-fit" : ""} sandbox="${FRAME_SANDBOX}" style="width: ${wide}px; height: ${tall}px"></iframe>`;
   }
   const size = `width: ${width ?? PICTURE_WIDTH}px;${height === undefined ? "" : ` height: ${height}px`}`;
   return isVideo(file)

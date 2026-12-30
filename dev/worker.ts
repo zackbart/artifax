@@ -13,6 +13,7 @@ export default {
       db: env.DB,
       files: env.FILES,
       assets: env.ASSETS,
+      browser: env.BROWSER,
       appOrigin: `http://localhost:${port}`,
       contentOrigin: `http://127.0.0.1:${port}`,
       linkKey: "local-development-only-link-key-000",
@@ -21,4 +22,4 @@ export default {
     const isAgent = hostname === "localhost" && pathname === AGENT_PATH;
     return isAgent ? app.agent(request, devUser(request)) : app.fetch(request);
   },
-} satisfies ExportedHandler<Pick<Env, "DB" | "FILES" | "ASSETS">>;
+} satisfies ExportedHandler<Pick<Env, "DB" | "FILES" | "ASSETS" | "BROWSER">>;

@@ -1,3 +1,4 @@
+import type { Size } from "./design.ts";
 import type { FromPage, Place, Rect, ToPage, Watched } from "../../../bridge/messages.ts";
 
 type Watch = Extract<ToPage, { readonly artifax: "watch" }>;
@@ -12,11 +13,12 @@ interface Design {
 interface Options {
   readonly zoomOf: () => number;
   readonly reveal: (frame: HTMLIFrameElement, rect: Rect | undefined) => void;
+  readonly resize: (frame: HTMLIFrameElement, size: Size) => void;
 }
 
 const CHOOSING = "data-artifax-choosing";
 
-export const startRelay = ({ zoomOf, reveal }: Options) => {
+export const startRelay = ({ zoomOf, reveal, resize }: Options) => {
   const designs = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-artifax-page]")].map(
     (frame): Design => ({
       frame,
@@ -78,7 +80,8 @@ export const startRelay = ({ zoomOf, reveal }: Options) => {
     tell(design, write);
   };
 
-  const fromDesign = (design: Design, message: FromPage) => {
+  const fromDesign = (design: Design, message: FromPage | Size) => {
+    if (message.artifax === "size") resize(design.frame, message);
     if (message.artifax === "ready" || message.artifax === "here") catchUp(design);
     if (message.artifax === "places") {
       design.places = message.places;
@@ -128,7 +131,7 @@ export const startRelay = ({ zoomOf, reveal }: Options) => {
   addEventListener("message", ({ source, data }: MessageEvent<unknown>) => {
     if (source === window.parent && source !== window) return fromApp(data as ToPage);
     const design = designs.find(({ frame }) => frame.contentWindow === source);
-    if (design !== undefined) fromDesign(design, data as FromPage);
+    if (design !== undefined) fromDesign(design, data as FromPage | Size);
   });
   for (const name of ["scroll", "resize"]) addEventListener(name, reportSoon, { passive: true });
   new ResizeObserver(reportSoon).observe(document.body);
