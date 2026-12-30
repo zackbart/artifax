@@ -4,6 +4,6 @@
     "lib": ["esnext", "dom", "dom.iterable"],
     "types": ["node"]
   },
-  "include": ["verify", "tools", "*.config.ts"],
+  "include": ["deploy", "verify", "tools", "*.config.ts"],
   "exclude": []
 }

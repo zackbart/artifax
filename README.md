@@ -60,6 +60,30 @@ flowchart TB
 
 Each company gets its own copy of all of this, so nothing is shared between them.
 
+## Put it online
+
+artifax needs two web addresses on your Cloudflare account. Your team uses the first one. The second shows what's inside an
+artifact, and it's what people outside the team see when you share a link.
+
+1. In Cloudflare Access, make an application for the first address and allow your team. Leave the second address out.
+2. Give artifax these settings. Make the link key a long random secret, because it signs the links to your files.
+
+   | Setting                 | What it is                                                |
+   | ----------------------- | --------------------------------------------------------- |
+   | `ARTIFAX_APP_HOST`      | The address your team uses, such as `artifax.example.com` |
+   | `ARTIFAX_SHARE_HOST`    | The second address, such as `share.example.com`           |
+   | `ACCESS_TEAM_DOMAIN`    | Your team's address on `cloudflareaccess.com`             |
+   | `ACCESS_AUD`            | The audience of the application from step 1               |
+   | `CONNECTA_ACCESS_AUD`   | The audience of your Connecta's Access application        |
+   | `CONTENT_LINK_KEY`      | At least 32 random characters                             |
+   | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account                                   |
+   | `ALCHEMY_STATE_WORKER`  | The name of your Alchemy state store                      |
+
+3. `pnpm run deploy:plan` shows what would change, and `pnpm run deploy:prod` does it. Both take `--profile` for the
+   Alchemy profile to use.
+
+Taking artifax down keeps its records and files.
+
 ## Connect your agents
 
 Agents reach artifax through [Connecta](https://github.com/zackbart/connecta), over a private line inside your Cloudflare

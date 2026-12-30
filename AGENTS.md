@@ -61,6 +61,7 @@ none of those can decide it.
 | Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
 | Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
+| Going online needs a sign-in, two addresses and a real link key       | `deploy/artifax.run.ts` refuses without them, `tools/deploy.test.ts`            |
 | `dev/worker.ts` skips sign-in but only answers on localhost           | its origins are built from `localhost` and `127.0.0.1`                          |
 | Only `src/web/ui` uses Base UI or bare form elements                  | import boundaries and `react/forbid-elements`                                   |
 | No real email addresses in this public repo                           | `tools/rules.test.ts`                                                           |
