@@ -20,7 +20,7 @@ const CONTROLS = "input, textarea, select, option, button";
 const LOOK = `
 * { cursor: crosshair !important; -webkit-user-drag: none !important; }
 a { user-select: text !important; }
-iframe { pointer-events: none !important; }`;
+iframe:not([data-artifax-page]) { pointer-events: none !important; }`;
 
 export const startPicking = (page: string, send: (message: FromPage) => void, writing: Writing) => {
   const look = new CSSStyleSheet();

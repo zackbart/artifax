@@ -13,6 +13,7 @@ export const Anchor = Schema.Struct({
   tag: upTo(100),
   text: upTo(1_000),
   around: Around,
+  width: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
 });
 export type Anchor = typeof Anchor.Type;
 

@@ -33,10 +33,10 @@ export type ToPage =
 
 export type FromPage =
   | { readonly artifax: "ready"; readonly page: string; readonly parts: ReadonlyArray<string> }
-  | { readonly artifax: "at"; readonly slide: string }
+  | { readonly artifax: "at"; readonly spot: string }
   | { readonly artifax: "leave" }
   | { readonly artifax: "here" }
-  | { readonly artifax: "places"; readonly places: ReadonlyArray<Place> }
+  | { readonly artifax: "places"; readonly places: ReadonlyArray<Place>; readonly inFrames?: boolean }
   | { readonly artifax: "hover"; readonly rect: Rect | null }
   | { readonly artifax: "picked"; readonly anchor: Anchor }
   | { readonly artifax: "chosen"; readonly words: Words; readonly shown: string }

@@ -58,7 +58,9 @@ export function Viewer({ id }: { readonly id: string }) {
   };
   const writing = useWriting(id, frame, { page, paused: show.presenting, onSaved: showSaved });
   const isDeck = shown?.main === "deck.json";
-  const isBusy = (inUse && !isDeck) || show.presenting || picking || comments.draft !== undefined || writing.isWriting;
+  const keepsItsPlace = isDeck || shown?.main === "board.json";
+  const isBusy =
+    (inUse && !keepsItsPlace) || show.presenting || picking || comments.draft !== undefined || writing.isWriting;
 
   const open = (artifact: OpenArtifact) => {
     const isStillSaved = artifact.files.some(({ path }) => path === page.path);
@@ -68,7 +70,7 @@ export function Viewer({ id }: { readonly id: string }) {
       address:
         page.path !== undefined && isStillSaved
           ? addressOf(artifact, page.path)
-          : artifact.contentUrl + page.slide.current,
+          : artifact.contentUrl + page.spot.current,
     });
   };
   if (latest.data !== undefined && latest.data.save > (shown?.save ?? 0) && !isBusy) open(latest.data);

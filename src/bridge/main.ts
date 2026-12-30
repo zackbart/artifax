@@ -1,4 +1,4 @@
-import { type Found, partsOf, readPage, stillThere } from "./anchor.ts";
+import { type Found, framesOf, partsOf, readPage, stillThere } from "./anchor.ts";
 import type { FromPage, ToPage, Watched } from "./messages.ts";
 import { startPicking } from "./picking.ts";
 import { bringIntoView, isHidden, visiblePart } from "./visible.ts";
@@ -109,5 +109,5 @@ document.addEventListener("DOMContentLoaded", () => {
     characterData: true,
     attributes: true,
   });
-  send({ artifax: "ready", page, parts: partsOf() });
+  send({ artifax: "ready", page, parts: [...partsOf(), ...framesOf()] });
 });

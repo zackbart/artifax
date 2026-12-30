@@ -155,6 +155,7 @@ const Discussion = Schema.Struct({
   thread: Schema.String,
   about: Schema.Struct({
     page: Schema.String,
+    width: Schema.optionalKey(Schema.Int).annotate({ description: "On a design board, how wide the design was shown" }),
     selector: Schema.String,
     element: Schema.String,
     words: Schema.String.annotate({ description: "What it said when the comment was made; it may have changed since" }),
@@ -214,6 +215,7 @@ const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
   thread: id,
   about: {
     page: anchor.page,
+    ...(anchor.width !== undefined && { width: anchor.width }),
     selector: anchor.selector,
     element: anchor.tag,
     words: anchor.text,

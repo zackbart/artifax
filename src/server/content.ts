@@ -46,7 +46,7 @@ const TYPES: Record<string, string> = {
 const typeOf = (path: string) =>
   TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
 
-const policy = (appOrigin: string) =>
+const policy = (framedBy: string | undefined) =>
   [
     "default-src 'self' data: blob:",
     `script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${OUTSIDE.script.join(" ")}`,
@@ -54,7 +54,7 @@ const policy = (appOrigin: string) =>
     `font-src 'self' data: blob: ${OUTSIDE.font.join(" ")}`,
     "form-action 'none'",
     "object-src 'none'",
-    `frame-ancestors ${appOrigin}`,
+    ...(framedBy === undefined ? [] : [`frame-ancestors ${framedBy}`]),
     `sandbox ${FRAME_SANDBOX}`,
   ].join("; ");
 
@@ -193,12 +193,13 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }
 
     return yield* open(artifactId, path.value).pipe(
-      Effect.map(({ etag, body }) => {
+      Effect.map(({ etag, body, main }) => {
+        const isOnABoard = KINDS[main].holdsPages && path.value !== ENTRY_PATH;
         const type = typeOf(path.value);
         const headers = new Headers({
           "access-control-allow-origin": "*",
           "cache-control": "private, no-cache",
-          "content-security-policy": policy(options.appOrigin),
+          "content-security-policy": policy(isOnABoard ? undefined : options.appOrigin),
           "content-type": type,
           etag,
           "referrer-policy": "no-referrer",

@@ -1,10 +1,5 @@
+import { slug } from "../kind.ts";
 import type { Brand, Font } from "./model.ts";
-
-const slug = (name: string) =>
-  name
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-|-$/g, "");
 
 export const colorName = (name: string) => `--color-${slug(name)}`;
 export const fontName = (name: string) => `--font-${slug(name)}`;

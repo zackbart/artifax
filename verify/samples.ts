@@ -70,3 +70,42 @@ export const eavesdrop = {
   "logos/light.svg": logo("#f7f4ec"),
   "logos/dark.svg": logo("#1d3b2e"),
 };
+
+const home = (color: string, heading: string) => `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="shared.css">
+<style>header { background: ${color} }</style>
+<header><nav>Eavesdrop</nav><h1>${heading}</h1><p>Two visits a year, from $180.</p><button onclick="this.textContent = 'Booked'">Book a visit</button></header>
+<section><h2>How it works</h2><ol><li>We clear every gutter by hand</li><li>We flush the downspouts</li><li>You get photos the same day</li></ol></section>`;
+
+export const homePages = {
+  "board.json": JSON.stringify({
+    rows: [
+      {
+        title: "Home page",
+        note: "Two directions for the first screen.",
+        items: [
+          { file: "home-a.html", title: "A, quiet", height: 1200 },
+          { file: "home-b.html", title: "B, warm", height: 1200 },
+        ],
+      },
+      {
+        title: "On a phone",
+        items: [
+          { file: "home-a.html", title: "A", width: 390 },
+          { file: "home-b.html", title: "B", width: 390, note: "The button drops below the fold." },
+          { file: "logos/dark.svg", title: "Logo", width: 480 },
+        ],
+      },
+    ],
+  }),
+  "shared.css": `body { margin: 0; font: 22px/1.5 system-ui; color: #1d2b24; background: #f7f4ec }
+header, section { padding: 64px 8vw }
+header { color: #f7f4ec }
+h1 { margin: 80px 0 16px; max-width: 11em; font: 700 clamp(44px, 6.5vw, 96px)/1.05 Georgia }
+button { margin: 24px 0 64px; padding: 16px 28px; border: 0; background: #f7f4ec; font: 600 20px system-ui }`,
+  "home-a.html": home("#1d3b2e", "Clean gutters, no fuss"),
+  "home-b.html": home("#b5622d", "Your gutters, looked after"),
+  "logos/dark.svg": logo("#1d3b2e"),
+};

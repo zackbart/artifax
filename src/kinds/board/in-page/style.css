@@ -1,0 +1,179 @@
+:root {
+  --zoom: 1;
+  font:
+    400 1rem/1.4 system-ui,
+    sans-serif;
+  background: #e7e7e4;
+  color: #111111;
+  cursor: grab;
+  overflow: scroll;
+  user-select: none;
+}
+
+[data-dragging] {
+  cursor: grabbing;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h2,
+p,
+figure {
+  margin: 0;
+}
+
+.space {
+  min-width: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+main {
+  display: grid;
+  gap: 160px;
+  width: max-content;
+  padding: 48px;
+  transform: scale(var(--zoom));
+  transform-origin: 0 0;
+}
+
+h2 {
+  font-size: 72px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+section > p {
+  max-width: 1440px;
+  margin-top: 12px;
+  font-size: 36px;
+}
+
+.items {
+  display: flex;
+  align-items: flex-start;
+  gap: 96px;
+  padding-top: 128px;
+}
+
+figure {
+  position: relative;
+  display: grid;
+  width: min-content;
+}
+
+.name {
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  padding-bottom: min(6px / var(--zoom), 24px);
+  font-size: min(13px / var(--zoom), 60px);
+}
+
+.name button {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.name small {
+  color: #595956;
+  font-size: 1em;
+  font-weight: 400;
+}
+
+.shown {
+  background: #ffffff;
+  box-shadow: 0 0 0 calc(1px / var(--zoom)) rgb(0 0 0 / 0.14);
+  cursor: zoom-in;
+}
+
+.shown > * {
+  display: block;
+  border: 0;
+  pointer-events: none;
+}
+
+.shown img {
+  object-fit: cover;
+  object-position: top;
+}
+
+figure > p {
+  margin-top: 20px;
+  font-size: 28px;
+}
+
+[data-live] .shown {
+  box-shadow: 0 0 0 calc(2px / var(--zoom)) #111111;
+  cursor: default;
+}
+
+[data-live] .shown > *,
+[data-artifax-choosing] .shown > * {
+  pointer-events: auto;
+}
+
+[data-artifax-choosing] {
+  user-select: auto;
+}
+
+.controls {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  border: 1px solid #111111;
+  background: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: default;
+}
+
+[data-artifax-choosing] .controls {
+  display: none;
+}
+
+.controls button {
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.controls button:hover {
+  background: #f1f1ee;
+}
+
+.controls output {
+  min-width: 3em;
+  text-align: center;
+}
+
+:focus-visible {
+  outline: 2px solid #111111;
+  outline-offset: 2px;
+}
+
+.empty {
+  padding: 3rem;
+  font-size: 1.125rem;
+}

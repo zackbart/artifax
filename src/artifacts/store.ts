@@ -16,7 +16,7 @@ import {
   UploadExpired,
 } from "./model.ts";
 import { attempt } from "./attempt.ts";
-import { isMainFile, KIND_NAMES, MAIN_FILES } from "./main-file.ts";
+import { isMainFile, KIND_NAMES, MAIN_FILES, type MainFile } from "./main-file.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -56,6 +56,7 @@ export interface CopyInput {
 export interface OpenFile {
   readonly path: string;
   readonly save: number;
+  readonly main: MainFile;
   readonly object: R2ObjectBody;
 }
 
@@ -341,18 +342,18 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     const file = yield* attempt(() =>
       db
         .prepare(
-          `SELECT files.blob_key AS key, artifacts.save FROM files JOIN artifacts ON artifacts.id = files.artifact_id
+          `SELECT files.blob_key AS key, artifacts.save, artifacts.main FROM files JOIN artifacts ON artifacts.id = files.artifact_id
            WHERE files.artifact_id = ? AND files.path = ? AND files.blob_key IS NOT NULL`,
         )
         .bind(id, path)
-        .first<{ key: string; save: number }>(),
+        .first<{ key: string; save: number; main: MainFile }>(),
     );
     if (file === null) return yield* new FileNotFound({ id, path });
     const object = yield* attempt(() => bucket.get(file.key));
     if (object === null) {
       return yield* new StorageFailure({ cause: new Error(`The stored bytes for ${id}/${path} are missing`) });
     }
-    return { path, save: file.save, object };
+    return { path, save: file.save, main: file.main, object };
   });
 
   const texts = Effect.fn("ArtifactStore.texts")(function* (id: string, paths: ReadonlyArray<string>) {

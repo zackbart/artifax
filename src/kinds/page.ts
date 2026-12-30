@@ -10,6 +10,7 @@ export const page: Kind = {
   sources: () => [ENTRY_PATH],
   isFragment: () => false,
   isHidden: () => false,
+  holdsPages: false,
   problems: async (opened) => {
     const saved = new Set(pathsOf(opened));
     const found = [...opened.texts].map(([path, html]) => problemsIn(path, new Response(html), saved));

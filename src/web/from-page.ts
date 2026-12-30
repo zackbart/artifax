@@ -45,19 +45,20 @@ const isAnchor = (value: unknown): value is Anchor =>
   isText(value["selector"], 4_000) &&
   isText(value["tag"], 100) &&
   isText(value["text"], 1_000) &&
-  isAround(value["around"]);
+  isAround(value["around"]) &&
+  (value["width"] === undefined || (isCount(value["width"]) && value["width"] !== 0));
 
 export const readFromPage = (data: unknown): FromPage | undefined => {
   if (!isFields(data)) return undefined;
-  const { artifax, page, parts, slide, places, rect, anchor, words, shown } = data;
+  const { artifax, page, parts, spot, places, inFrames, rect, anchor, words, shown } = data;
   if (artifax === "ready" && isText(page, 255) && isPaths(parts)) return { artifax, page, parts };
-  if (artifax === "at" && isText(slide, 64)) return { artifax, slide };
+  if (artifax === "at" && isText(spot, 200)) return { artifax, spot };
   if (artifax === "hover" && isRectOrNull(rect)) return { artifax, rect };
   if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor };
   if (artifax === "chosen" && isWords(words) && isText(shown, LONGEST_WORDS)) return { artifax, words, shown };
   if (artifax === "cancelled" || artifax === "here" || artifax === "leave") return { artifax };
   if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {
-    return { artifax, places };
+    return { artifax, places, inFrames: inFrames === true };
   }
   return undefined;
 };

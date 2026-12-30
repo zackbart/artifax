@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { FromPage, Place, Rect, ToPage, Watched } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
 import { readFromPage } from "./from-page.ts";
@@ -25,7 +25,7 @@ export interface LivePage {
   readonly silent: boolean;
   readonly times: number;
   readonly holds: (path: string) => boolean;
-  readonly slide: RefObject<string>;
+  readonly spot: RefObject<string>;
   readonly places: ReadonlyMap<string, Place> | undefined;
   readonly hovered: Rect | null;
   readonly reveal: (id: string) => void;
@@ -53,8 +53,13 @@ export const useFromPage = (frame: Frame, act: (message: FromPage) => void) => {
 export const usePage = (frame: Frame, options: PageOptions): LivePage => {
   const { watched, picking } = options;
   const [opened, setOpened] = useState<Opened>({ path: undefined, parts: [], silent: false, times: 0 });
-  const slide = useRef("");
-  const [places, setPlaces] = useState<ReadonlyMap<string, Place>>();
+  const spot = useRef("");
+  const [ownPlaces, setPlaces] = useState<ReadonlyMap<string, Place>>();
+  const [framePlaces, setFramePlaces] = useState<ReadonlyMap<string, Place>>();
+  const places = useMemo(
+    () => ownPlaces && (framePlaces === undefined ? ownPlaces : new Map([...ownPlaces, ...framePlaces])),
+    [ownPlaces, framePlaces],
+  );
   const [hovered, setHovered] = useState<Rect | null>(null);
   const isThere = useRef(false);
 
@@ -64,10 +69,14 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
     isThere.current = true;
     if (message.artifax === "ready") {
       setPlaces(undefined);
+      setFramePlaces(undefined);
       setOpened(({ times }) => ({ path: message.page, parts: message.parts, silent: false, times: times + 1 }));
     }
-    if (message.artifax === "places") setPlaces(new Map(message.places.map((place) => [place.id, place])));
-    if (message.artifax === "at") slide.current = `#${message.slide}`;
+    if (message.artifax === "places") {
+      const set = message.inFrames === true ? setFramePlaces : setPlaces;
+      set(new Map(message.places.map((place) => [place.id, place])));
+    }
+    if (message.artifax === "at") spot.current = `#${message.spot}`;
     if (message.artifax === "leave") options.onLeave();
     if (message.artifax === "hover") setHovered(message.rect);
     if (message.artifax === "picked" && picking) options.onPicked(message.anchor);
@@ -96,7 +105,7 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
     silent: opened.silent,
     times: opened.times,
     holds,
-    slide,
+    spot,
     places,
     hovered: picking ? hovered : null,
     reveal,

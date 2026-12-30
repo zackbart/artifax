@@ -1,8 +1,9 @@
 # Working on artifax
 
 `CLAUDE.md` is a symlink to this file. An artifact is a folder of files: D1 holds the records, R2 the bytes.
-Its main file says what it is: `index.html` is a page and `deck.json` is slides. Everything one kind needs lives in its own
-folder under `src/kinds/`: what agents are told, how it opens, and what gets checked.
+Its main file says what it is: `index.html` is a page, `deck.json` slides, `brand.json` a brand kit and `board.json` a
+design board. Everything one kind needs lives in its own folder under `src/kinds/`: what agents are told, how it opens, and
+what gets checked.
 
 1. `pnpm run check` runs every static check and test. A pre-push hook runs it too.
 2. `pnpm run verify` drives the real app in a browser. Run it when anything a person or an agent can see or call changes.
@@ -43,6 +44,9 @@ none of those can decide it.
 | Every kind says how it opens, what it checks and what agents are told | `KINDS` in `src/kinds/index.ts` won't compile without it                        |
 | One broken slide is named, not blamed on the ones after it            | `src/kinds/slides`, `test/slides.test.ts`                                       |
 | A slide is always 1920 by 1080, on screen and in the PDF              | `src/kinds/slides/in-page`, `verify/journeys/slides.spec.ts`                    |
+| A brand kit can't put anything but colors and fonts in `brand.css`    | `src/kinds/brand/model.ts`, `test/brand.test.ts`                                |
+| Only a board can frame an artifact's pages, and they stay sealed      | `holdsPages` on each kind, `test/board.test.ts`                                 |
+| A pin on a design stays with it at every zoom                         | `src/kinds/board/in-page/relay.ts`, `verify/journeys/board.spec.ts`             |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
 | Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
 | `dev/worker.ts` skips sign-in but only answers on localhost           | its origins are built from `localhost` and `127.0.0.1`                          |
@@ -58,6 +62,8 @@ none of those can decide it.
 - Slides are pages, not a second product: comments, links and saving work the same. Anything only slides need lives in
   `src/kinds/slides`.
 - People fix words, agents do the rest. Hand edits go through the same save as an agent's, so neither can overwrite the other.
+- A board shows whole pages side by side. Agents change the designs. People compare, comment and fix words, never move things.
+- New work takes a copy of `brand.css`, so changing a brand kit never changes finished work.
 - A template is just an artifact you copy. Don't add a separate kind.
 - Someone with a public link sees the page and nothing of artifax: no names, comments or bridge. Slides add their own two
   buttons, because nothing else could present them.

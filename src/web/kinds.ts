@@ -4,4 +4,5 @@ export const KIND_LABELS: Record<MainFile, string | undefined> = {
   "index.html": undefined,
   "deck.json": "Slides",
   "brand.json": "Brand kit",
+  "board.json": "Design board",
 };

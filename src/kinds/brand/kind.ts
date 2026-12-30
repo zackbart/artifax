@@ -1,6 +1,6 @@
-import { Exit, Schema } from "effect";
+import { Result } from "effect";
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { type Kind, type Opened, parseJson, pathsOf } from "../kind.ts";
+import { type Kind, type Opened, pathsOf, readerOf } from "../kind.ts";
 import { Brand } from "./model.ts";
 import { brandPage, emptyBrandPage } from "./page.ts";
 import { brandStyle, colorName, fontName } from "./style.ts";
@@ -22,23 +22,18 @@ const EXAMPLE = JSON.stringify({
   rules: ["Never put the logo on a photo"],
 } satisfies Brand);
 
-const read = Schema.decodeUnknownExit(Brand, { errors: "all" });
-
-const readBrand = ({ texts }: Opened) => read(parseJson(texts.get(BRAND_PATH) ?? ""));
+const read = readerOf(Brand, BRAND_PATH);
 
 const repeated = (names: ReadonlyArray<string>) => [
   ...new Set(names.filter((name, index) => names.indexOf(name) !== index)),
 ];
 
 const problems = async (opened: Opened) => {
-  const brand = readBrand(opened);
-  if (Exit.isFailure(brand)) {
-    const { error } = Exit.findErrorOption(brand).pipe((found) =>
-      found._tag === "Some" ? { error: found.value.message } : { error: "" },
-    );
-    return [`${BRAND_PATH} can't be read, so the brand kit looks empty. ${error} Write it like this: ${EXAMPLE}`];
+  const brand = read(opened.texts.get(BRAND_PATH));
+  if (Result.isFailure(brand)) {
+    return [`${brand.failure} Until then the brand kit looks empty. Write it like this: ${EXAMPLE}`];
   }
-  const { colors, fonts = [], logos = [] } = brand.value;
+  const { colors, fonts = [], logos = [] } = brand.success;
   const saved = new Set(pathsOf(opened));
   const files = [
     ...fonts.flatMap(({ files: own = [] }) => own.map(({ file }) => file)),
@@ -66,15 +61,16 @@ export const brand: Kind = {
   assets: [SCRIPT, LOOK],
   makes: [ENTRY_PATH, STYLE_PATH],
   make: (opened, path) => {
-    const found = readBrand(opened);
+    const found = read(opened.texts.get(BRAND_PATH));
     const { title } = opened.artifact;
-    if (path === STYLE_PATH) return Exit.isSuccess(found) ? brandStyle(found.value) : "";
-    return Exit.isSuccess(found)
-      ? brandPage({ title, brand: found.value, look: LOOK, style: STYLE_PATH, script: SCRIPT })
+    if (path === STYLE_PATH) return Result.isSuccess(found) ? brandStyle(found.success) : "";
+    return Result.isSuccess(found)
+      ? brandPage({ title, brand: found.success, look: LOOK, style: STYLE_PATH, script: SCRIPT })
       : emptyBrandPage({ title, look: LOOK });
   },
   sources: () => [BRAND_PATH],
   isFragment: () => false,
   isHidden: () => false,
+  holdsPages: false,
   problems,
 };

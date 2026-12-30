@@ -129,5 +129,6 @@ export const slides: Kind = {
   sources: (paths) => paths.filter(isPart),
   isFragment: (path) => SLIDE_FILE.test(path),
   isHidden: isPart,
+  holdsPages: false,
   problems,
 };
