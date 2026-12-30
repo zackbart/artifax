@@ -843,6 +843,10 @@ a {
   font-size: inherit;
 }
 
+.whole-row [role="alert"] {
+  padding: 0.25rem 1rem;
+}
+
 .whole-row dl {
   display: grid;
   gap: 1rem;
