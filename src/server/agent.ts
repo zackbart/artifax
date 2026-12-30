@@ -784,7 +784,7 @@ const handlers = ({ appOrigin, browser, eraseDeleted }: AgentLayerOptions) =>
               type,
               ...(part !== undefined && { text: part.text }),
               ...(part !== undefined && next < size && { next: `${next}.${file.key}` }),
-              link: yield* content.downloadLink(id, path),
+              link: yield* content.downloadLink(id, file),
             };
           },
           Effect.catchTag("StorageFailure", Effect.die),

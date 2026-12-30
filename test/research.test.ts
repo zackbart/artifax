@@ -571,12 +571,11 @@ test("a download that picks up where it stopped never joins two versions", async
   const id = await start();
   const path = "talk.mp3";
   await upload(id, path, "aaaaaaaaaa");
-  const { link } = await alice.call<{ link: string }>("read_research_file", { id, path });
   const pickUp = async (version: string, range = "bytes=7-") => {
-    const rest = await app.fetch(new Request(link, { headers: { range, "if-range": version } }));
+    const rest = await open(id, path, { range, "if-range": version });
     return [rest.status, await rest.text(), rest.headers.get("content-range"), rest.headers.get("content-length")];
   };
-  const versionNow = async () => (await app.fetch(new Request(link))).headers.get("etag")!;
+  const versionNow = async () => (await open(id, path)).headers.get("etag")!;
   const first = await versionNow();
   expect(await versionNow()).toBe(first);
   expect(await pickUp(first)).toEqual([206, "aaa", "bytes 7-9/10", "3"]);
@@ -590,6 +589,37 @@ test("a download that picks up where it stopped never joins two versions", async
   const second = await versionNow();
   await upload(id, path, "bbbbbbbbbb", { "content-type": "audio/ogg" });
   expect(await versionNow()).not.toBe(second);
+});
+
+test("the link an agent downloads with only ever gives the version it was made for", async () => {
+  const id = await start();
+  const path = "calls/june notes.txt";
+  const at = encodeURI(path);
+  await upload(id, at, "aaaaaaaaaa");
+  await upload(id, "other.txt", "other");
+  const linkNow = async () => (await alice.call<{ link: string }>("read_research_file", { id, path })).link;
+  const get = async (link: string, headers: Record<string, string> = {}, method = "GET") => {
+    const got = await app.fetch(new Request(link, { method, headers }));
+    return [got.status, await got.text()];
+  };
+  const refusal = "This file was replaced or deleted after this link was made. Read it again to get a new link.";
+  const first = await linkNow();
+  expect(await get(first)).toEqual([200, "aaaaaaaaaa"]);
+  expect(await get(first, { range: "bytes=7-" })).toEqual([206, "aaa"]);
+  expect(await get(first.replace(at, "other.txt"))).toEqual([410, refusal]);
+  const { headers } = await app.fetch(new Request(first, { method: "HEAD" }));
+
+  await upload(id, at, "aaaaaaaaaa");
+  const asked = [{}, { range: "bytes=7-" }, { range: "bytes=99-" }, { "if-none-match": headers.get("etag")! }];
+  for (const each of asked) expect(await get(first, each)).toEqual([410, refusal]);
+  expect((await get(first, {}, "HEAD"))[0]).toBe(410);
+  expect(await (await open(id, at)).text()).toBe("aaaaaaaaaa");
+
+  const second = await linkNow();
+  expect(await get(second)).toEqual([200, "aaaaaaaaaa"]);
+  await alice.call("delete_research_files", { id, paths: [path] });
+  expect(await get(second, { range: "bytes=7-" })).toEqual([410, refusal]);
+  expect((await open(id, at)).status).toBe(404);
 });
 
 test("asking only about a file describes all of it", async () => {

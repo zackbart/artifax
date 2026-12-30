@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { ArtifactNotFound, FileNotFound, StorageFailure } from "../artifacts/model.ts";
 import { ResearchRefused, Value } from "../research/model.ts";
-import type { ResearchFiles } from "../research/store.ts";
+import type { FoundFile, ResearchFiles } from "../research/store.ts";
 import { checkPath, type Reader, type Research } from "./research.ts";
 import { typeOf, UNKNOWN_TYPE } from "./types.ts";
 
@@ -9,6 +9,8 @@ const LONGEST_QUESTION = 3_000_000;
 const BIGGEST_STORED_FILE_MB = 90;
 const BIGGEST_STORED_FILE = BIGGEST_STORED_FILE_MB * 1024 * 1024;
 export const UP_TO = `${BIGGEST_STORED_FILE_MB} MB`;
+
+const NOT_THAT_VERSION = "This file was replaced or deleted after this link was made. Read it again to get a new link.";
 
 const FOR_PAGES = {
   "access-control-allow-origin": "*",
@@ -69,10 +71,9 @@ const Asked = Schema.fromJsonString(
 );
 
 export const researchPages = (research: Research["Service"], files: ResearchFiles["Service"]) => {
-  const serveFile = Effect.fnUntraced(function* (request: Request, id: string, path: string, show: Show) {
-    const file = yield* files.findOne(id, path);
-    const { size, type } = file;
-    const version = `"${file.key}"`;
+  const serveFile = Effect.fnUntraced(function* (request: Request, file: FoundFile, show: Show) {
+    const { path, size, type, key } = file;
+    const version = `"${key}"`;
     const asText = show === "as-text" && READS_AS_TEXT.test(baseOf(type));
     const opens = show !== "as-download" && (asText || OPENS_IN_PLACE.test(baseOf(type)));
     const name = encodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
@@ -159,14 +160,18 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
           const [, file] = /^files\/(.+)$/s.exec(path) ?? [];
           if (file === undefined || !(yield* research.mayOpen(id, reader, file)))
             return plain(404, "There is no such file.");
-          return yield* serveFile(request, id, file, showFor(new URL(request.url).searchParams));
+          return yield* serveFile(request, yield* files.findOne(id, file), showFor(new URL(request.url).searchParams));
         }),
       ),
 
-    download: (request: Request, id: string, path: string) =>
-      request.method === "GET" || request.method === "HEAD"
-        ? explained(serveFile(request, id, path, "as-download"))
-        : Effect.succeed(plain(405, "This link only downloads.")),
+    download: (request: Request, id: string, path: string, key: string) =>
+      explained(
+        Effect.gen(function* () {
+          if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "This link only downloads.");
+          const file = yield* files.findOne(id, path);
+          return file.key === key ? yield* serveFile(request, file, "as-download") : plain(410, NOT_THAT_VERSION);
+        }).pipe(Effect.catchTag("FileNotFound", () => Effect.succeed(plain(410, NOT_THAT_VERSION)))),
+      ),
 
     receive: (request: Request, id: string, path: string) =>
       explained(
