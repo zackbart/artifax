@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
 import { ArtifactStore } from "../src/artifacts/store.ts";
+import { sweepExpiredFiles } from "../src/artifacts/sweep.ts";
 
 type Store = ArtifactStore["Service"];
 
@@ -32,6 +33,8 @@ const page = Effect.fnUntraced(function* (store: Store, files: Record<string, st
 
 const read = (store: Store, id: string, path: string) =>
   store.open(id, path).pipe(Effect.flatMap(({ object }) => Effect.promise(() => object.text())));
+
+const sweep = sweepExpiredFiles(env.DB, env.FILES);
 
 const storedKeys = async () => (await env.FILES.list()).objects.map((object) => object.key).sort();
 
@@ -127,7 +130,7 @@ test("replaced, deleted and abandoned files leave storage, and files in use stay
   await runWithClock((store) =>
     Effect.gen(function* () {
       yield* TestClock.adjust("1000 days");
-      yield* store.sweep();
+      yield* sweep;
       const before = yield* Effect.promise(storedKeys);
 
       const kept = yield* page(store, { "keep.txt": "keep" });
@@ -143,9 +146,9 @@ test("replaced, deleted and abandoned files leave storage, and files in use stay
       });
       yield* store.remove(deleted.id);
 
-      expect(yield* store.sweep()).toBe(0);
+      expect(yield* sweep).toBe(0);
       yield* TestClock.adjust("2 hours");
-      expect(yield* store.sweep()).toBe(3);
+      expect(yield* sweep).toBe(3);
 
       const after = yield* Effect.promise(storedKeys);
       expect(inUse.length - before.length).toBe(2);
@@ -162,9 +165,7 @@ test("an upload that expired can't be saved", async () => {
       const created = yield* page(store);
       const files = yield* changes(store, { "index.html": "late" });
       yield* TestClock.adjust("2 hours");
-      return yield* Effect.flip(
-        store.save({ id: created.id, basedOn: 1, files, remove: [], by: "alice@example.com" }),
-      );
+      return yield* Effect.flip(store.save({ id: created.id, basedOn: 1, files, remove: [], by: "alice@example.com" }));
     }),
   );
   expect(refusal._tag).toBe("UploadExpired");

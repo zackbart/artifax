@@ -1,12 +1,36 @@
 # Working on artifax
 
-`CLAUDE.md` is a symlink to this file. `pnpm run check` must pass before work is done.
+`CLAUDE.md` is a symlink to this file. An artifact is a folder of files: D1 holds the records, R2 the bytes.
 
-- `src/artifacts` is storage. An artifact is a folder of files: D1 holds the records, R2 the bytes. There is no version
-  history. A save replaces files in one D1 batch guarded by `save_token`, so it lands whole or not at all.
-- R2 objects are deleted only by `sweep`, after their `blobs.expires_at`. Never delete one inline.
-- Page content is untrusted. It is served only from the content origin, sandboxed without `allow-same-origin`, through a
-  signed link to one artifact. Never serve it from the app origin.
-- `src/web` is React. Import only types from server modules there, so Effect stays out of the browser bundle.
-- `dev/worker.ts` skips sign-in. Never deploy it.
-- Use neutral names (`alice@example.com`) in code, tests and docs.
+1. `pnpm run check` runs every static check and test. A pre-push hook runs it too.
+2. `pnpm run verify` drives the real app in a browser. Run it when anything a person or an agent can see or call changes.
+3. Show the proof. Quote the result and embed the screenshots from `.verify/proof/`, never just "it works".
+
+The [verify skill](.claude/skills/verify/SKILL.md) covers driving the app by hand and adding a journey.
+
+## When something goes wrong twice
+
+Fix the code, then make the mistake impossible at the highest level that works: structure, then a type, then a lint rule
+whose message names the fix, then a test. Break the code on purpose to prove the new check fails. Add prose here only when
+none of those can decide it.
+
+## What enforces each rule
+
+| Rule                                                        | Enforced by                                                      |
+| ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| No comments; a name, type or test says it                   | `artifax/no-comments`, `tools/rules.test.ts`                     |
+| Storage, server and browser code stay apart                 | import boundaries in `oxlint.config.ts`                          |
+| Effect never ships to the browser                           | the same boundaries: `src/web` may only `import type`            |
+| SQL lives in a store                                        | `no-restricted-properties` on `prepare`                          |
+| Only `sweep.ts` deletes stored bytes                        | `FileBucket` has no `delete`                                     |
+| Saves land whole, and no file is lost or leaked             | `test/store.model.test.ts`, random sequences and races           |
+| The app origin never serves a page's HTML                   | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts` |
+| Pages can't reach the app, sign-in or the internet          | `verify/journeys/locked-down.spec.ts`                            |
+| `dev/worker.ts` skips sign-in but only answers on localhost | its origins are built from `localhost` and `127.0.0.1`           |
+| No real email addresses in this public repo                 | `tools/rules.test.ts`                                            |
+
+## Judgment calls
+
+- There is no version history, on purpose.
+- Use neutral names in code, tests and docs, never a real company, client or person.
+- Copy a pattern only if you would want it everywhere. Delete what you replace in the same change.

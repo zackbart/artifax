@@ -1,0 +1,107 @@
+import { defineConfig } from "oxlint";
+
+const nodeModules = {
+  regex: "^node:",
+  message: "src/ runs on Cloudflare Workers and in the browser. Use a Web API instead.",
+};
+
+const localOnly = {
+  regex: "(^|/)(dev|test|tools|verify)/",
+  message: "Nothing in src/ may import local-only code. dev/ skips sign-in.",
+};
+
+interface Pattern {
+  regex: string;
+  message: string;
+  allowTypeImports?: boolean;
+}
+
+const boundary = (...patterns: Array<Pattern>): ["error", { patterns: Array<Pattern> }] => [
+  "error",
+  { patterns: [nodeModules, localOnly, ...patterns] },
+];
+
+const wallClock = [
+  { object: "Date", property: "now", message: "Use Effect's Clock.currentTimeMillis, so tests can move time." },
+];
+
+const fiberStarters = ["runPromise", "runPromiseExit", "runSync", "runSyncExit", "runFork", "runCallback"].map(
+  (property) => ({ object: "Effect", property, message: "Only src/server/app.ts runs effects. Return the effect." }),
+);
+
+const rawSql = [
+  { property: "prepare", message: "SQL lives in a store.ts or sweep.ts file. Add a method to the store and call it." },
+];
+
+export default defineConfig({
+  plugins: ["typescript", "unicorn", "oxc", "promise", "vitest"],
+  jsPlugins: ["./tools/no-comments.mjs"],
+  categories: { correctness: "error" },
+  rules: {
+    "artifax/no-comments": "error",
+    "eqeqeq": ["error", "always", { null: "ignore" }],
+    "no-console": "error",
+    "no-empty": "error",
+    "no-useless-return": "error",
+    "prefer-const": "error",
+    "preserve-caught-error": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      { "ts-expect-error": "allow-with-description", "ts-ignore": true, "ts-nocheck": true },
+    ],
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-explicit-any": "error",
+    "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "fc.assert"] }],
+    "vitest/no-commented-out-tests": "error",
+    "vitest/no-disabled-tests": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/no-identical-title": "error",
+  },
+  overrides: [
+    {
+      files: ["src/**"],
+      rules: {
+        "no-restricted-imports": boundary(),
+        "no-restricted-properties": ["error", ...wallClock, ...fiberStarters, ...rawSql],
+      },
+    },
+    {
+      files: ["src/*/store.ts", "src/*/sweep.ts"],
+      rules: { "no-restricted-properties": ["error", ...wallClock, ...fiberStarters] },
+    },
+    {
+      files: ["src/artifacts/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "^\\.\\./",
+          message: "Storage knows nothing about the API, the server or the browser. Pass what it needs as an argument.",
+        }),
+      },
+    },
+    {
+      files: ["src/server/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "/web/",
+          message: "The server never imports browser code. Move what both need to a file directly under src/.",
+        }),
+      },
+    },
+    {
+      files: ["src/web/**"],
+      plugins: ["react", "jsx-a11y"],
+      rules: {
+        "react/exhaustive-deps": "error",
+        "react/rules-of-hooks": "error",
+        "no-restricted-properties": "off",
+        "no-restricted-imports": boundary({
+          regex: "^(effect(/|$)|\\.\\./(api|artifacts/|server/))",
+          message: "Use `import type`. Importing server code here ships Effect to the browser.",
+          allowTypeImports: true,
+        }),
+      },
+    },
+    { files: ["tools/**", "verify/**"], rules: { "no-console": "off" } },
+    { files: ["verify/fixtures.ts"], rules: { "no-empty-pattern": "off" } },
+  ],
+});

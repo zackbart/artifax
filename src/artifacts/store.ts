@@ -15,10 +15,11 @@ import {
   Title,
   UploadExpired,
 } from "./model.ts";
+import { attempt } from "./attempt.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
-const SWEEP_DELAY_MS = 5 * 60 * 1000;
-const SWEEP_BATCH = 500;
+
+export type FileBucket = Pick<R2Bucket, "get" | "put">;
 
 export interface Upload {
   readonly key: string;
@@ -63,10 +64,9 @@ export class ArtifactStore extends Context.Service<
     list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
     remove(id: string): Effect.Effect<void, ArtifactNotFound | StorageFailure>;
-    sweep(): Effect.Effect<number, StorageFailure>;
   }
 >()("artifax/artifacts/ArtifactStore") {
-  static readonly layer = (db: D1Database, bucket: R2Bucket) => Layer.sync(ArtifactStore, () => make(db, bucket));
+  static readonly layer = (db: D1Database, bucket: FileBucket) => Layer.sync(ArtifactStore, () => make(db, bucket));
 }
 
 const ARTIFACT_COLUMNS = `id, title, save, created_at AS createdAt, created_by AS createdBy,
@@ -81,13 +81,10 @@ const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join("");
 
-const attempt = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => new StorageFailure({ cause }) });
-
 const checked = <A>(schema: Schema.Codec<A>, value: A) =>
   Schema.decodeEffect(schema)(value).pipe(Effect.mapError((issue) => new InvalidSave({ message: issue.message })));
 
-const make = (db: D1Database, bucket: R2Bucket): ArtifactStore["Service"] => {
+const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const upload = Effect.fn("ArtifactStore.upload")(function* (bytes: Uint8Array) {
     if (bytes.byteLength > MAX_FILE_BYTES) {
       return yield* new InvalidSave({ message: `A file can be at most ${MAX_FILE_BYTES} bytes` });
@@ -289,9 +286,7 @@ const make = (db: D1Database, bucket: R2Bucket): ArtifactStore["Service"] => {
     const results = yield* attempt(() =>
       db.batch([
         db
-          .prepare(
-            `UPDATE blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?)`,
-          )
+          .prepare(`UPDATE blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?)`)
           .bind(now, id),
         db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM artifacts WHERE id = ? RETURNING id").bind(id),
@@ -300,22 +295,5 @@ const make = (db: D1Database, bucket: R2Bucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  const sweep = Effect.fn("ArtifactStore.sweep")(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    const expired = yield* attempt(() =>
-      db
-        .prepare("SELECT key FROM blobs WHERE expires_at <= ? ORDER BY expires_at LIMIT ?")
-        .bind(now - SWEEP_DELAY_MS, SWEEP_BATCH)
-        .all<{ key: string }>(),
-    );
-    const keys = expired.results.map((blob) => blob.key);
-    if (keys.length === 0) return 0;
-    yield* attempt(() => bucket.delete(keys));
-    yield* attempt(() =>
-      db.prepare("DELETE FROM blobs WHERE key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(keys)).run(),
-    );
-    return keys.length;
-  });
-
-  return ArtifactStore.of({ upload, create, save, get, list, open, remove, sweep });
+  return ArtifactStore.of({ upload, create, save, get, list, open, remove });
 };

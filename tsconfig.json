@@ -8,6 +8,11 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
@@ -15,6 +20,6 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "dev", "vite.config.ts", "vitest.config.ts"],
+  "include": ["src", "test", "dev"],
   "exclude": ["src/web"]
 }

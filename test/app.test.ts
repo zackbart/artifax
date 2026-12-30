@@ -115,3 +115,19 @@ test("a deleted page stops opening", async () => {
   expect((await call("GET", `/artifacts/${id}`)).status).toBe(404);
   expect((await app.fetch(new Request(url))).status).toBe(404);
 });
+
+test("no API response can act as a page, whatever it carries", async () => {
+  const { id } = await create();
+  const responses = await Promise.all([
+    call("GET", "/artifacts"),
+    call("GET", `/artifacts/${id}`),
+    call("GET", "/artifacts/missing"),
+    call("GET", "/no-such-route"),
+    app.fetch(new Request(`${APP}/api/artifacts`)),
+  ]);
+  for (const response of responses) {
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("content-security-policy")).toContain("sandbox");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  }
+});

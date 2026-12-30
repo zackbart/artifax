@@ -113,7 +113,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
           "cache-control": "private, no-cache",
           "content-security-policy": policy(options.appOrigin),
           "content-type": typeOf(path.value),
-          etag: object.httpEtag,
+          "etag": object.httpEtag,
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
         });

@@ -7,7 +7,10 @@
   --ink-faded: light-dark(#696e90, #9297bb);
   --signal: light-dark(#3a47d5, #a3adff);
   --on-signal: light-dark(#ffffff, #14162a);
-  font: 400 1rem/1.5 "Familjen Grotesk Variable", system-ui, sans-serif;
+  font:
+    400 1rem/1.5 "Familjen Grotesk Variable",
+    system-ui,
+    sans-serif;
   background: var(--paper);
   color: var(--ink);
 }
@@ -123,6 +126,7 @@ button {
 .viewer {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
 }
 

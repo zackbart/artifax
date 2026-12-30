@@ -5,14 +5,15 @@ let app: ReturnType<typeof createApp> | undefined;
 
 export default {
   fetch: (request, env) => {
+    const { port } = new URL(request.url);
     app ??= createApp({
       db: env.DB,
       files: env.FILES,
       assets: env.ASSETS,
-      appOrigin: "http://localhost:8790",
-      contentOrigin: "http://127.0.0.1:8790",
+      appOrigin: `http://localhost:${port}`,
+      contentOrigin: `http://127.0.0.1:${port}`,
       linkKey: "local-development-only-link-key-000",
-      identify: async () => ({ email: "dev@example.com" }),
+      identify: async (incoming) => ({ email: incoming.headers.get("x-dev-user") ?? "dev@example.com" }),
     });
     return app.fetch(request);
   },

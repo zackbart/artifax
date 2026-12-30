@@ -27,7 +27,7 @@ export type IncomingFile = typeof IncomingFile.Type;
 
 const artifactId = { id: Schema.String };
 
-export class ArtifactsApi extends HttpApiGroup.make("artifacts")
+class ArtifactsApi extends HttpApiGroup.make("artifacts")
   .add(
     HttpApiEndpoint.get("list", "/artifacts", { success: Schema.Array(Artifact) }),
     HttpApiEndpoint.post("create", "/artifacts", {

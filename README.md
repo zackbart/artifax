@@ -13,6 +13,15 @@ pnpm run dev
 
 Open <http://localhost:8790>. Pages load from `127.0.0.1`, which stands in for the separate content domain.
 
+## Work on it
+
+```sh
+pnpm run check    # types, lint, formatting, unused code and tests
+pnpm run verify   # drives the real app in a browser and saves screenshots to .verify/proof
+```
+
+[AGENTS.md](./AGENTS.md) lists the rules and what enforces each one.
+
 ## License
 
 MIT

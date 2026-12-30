@@ -6,18 +6,6 @@ import { timeAgo } from "./time.ts";
 
 const CHECK_EVERY_MS = 4_000;
 
-const useFrameInUse = (frame: React.RefObject<HTMLIFrameElement | null>) => {
-  const used = useRef(false);
-  useEffect(() => {
-    const noticeFocus = () => {
-      if (document.activeElement === frame.current) used.current = true;
-    };
-    window.addEventListener("blur", noticeFocus);
-    return () => window.removeEventListener("blur", noticeFocus);
-  }, [frame]);
-  return used;
-};
-
 export function Viewer({ id }: { readonly id: string }) {
   const latest = useQuery({
     queryKey: ["artifact", id],
@@ -26,18 +14,18 @@ export function Viewer({ id }: { readonly id: string }) {
     retry: (failures, error) => !isGone(error) && failures < 2,
   });
   const [shown, setShown] = useState<OpenArtifact>();
+  const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
-  const inUse = useFrameInUse(frame);
 
-  const show = (artifact: OpenArtifact) => {
-    inUse.current = false;
-    setShown(artifact);
-  };
+  if (latest.data !== undefined && latest.data.save !== shown?.save && !inUse) setShown(latest.data);
 
   useEffect(() => {
-    if (latest.data === undefined || latest.data.save === shown?.save) return;
-    if (shown === undefined || !inUse.current) show(latest.data);
-  }, [latest.data, shown]);
+    const noticeFocus = () => {
+      if (document.activeElement === frame.current) setInUse(true);
+    };
+    window.addEventListener("blur", noticeFocus);
+    return () => window.removeEventListener("blur", noticeFocus);
+  }, []);
 
   const title = latest.data?.title;
   useEffect(() => {
@@ -54,15 +42,15 @@ export function Viewer({ id }: { readonly id: string }) {
           artifax
         </a>
         <h1>{title}</h1>
-        <div className="status" role="status">
-          {newer && latest.data !== undefined ? (
-            <button type="button" onClick={() => show(latest.data)}>
+        <output className="status">
+          {newer ? (
+            <button type="button" onClick={() => setInUse(false)}>
               Show the new version
             </button>
           ) : (
             latest.data !== undefined && !gone && <span>Updated {timeAgo(latest.data.updatedAt)}</span>
           )}
-        </div>
+        </output>
       </header>
       {gone ? (
         <div className="notice">

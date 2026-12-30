@@ -3,6 +3,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Api } from "../api.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
+import { sweepExpiredFiles } from "../artifacts/sweep.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
 import type { Identify } from "./identity.ts";
@@ -27,6 +28,18 @@ const shellPolicy = (contentOrigin: string) =>
     "form-action 'none'",
     "object-src 'none'",
   ].join("; ");
+
+const withHeaders = (response: Response, headers: Record<string, string>) => {
+  const guarded = new Response(response.body, response);
+  for (const [name, value] of Object.entries(headers)) guarded.headers.set(name, value);
+  return guarded;
+};
+
+const NEVER_A_PAGE = {
+  "cache-control": "no-store",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+  "x-content-type-options": "nosniff",
+};
 
 export const createApp = (options: AppOptions) => {
   if (new URL(options.appOrigin).host === new URL(options.contentOrigin).host) {
@@ -55,14 +68,13 @@ export const createApp = (options: AppOptions) => {
         return runtime.runPromise(Content.pipe(Effect.flatMap((content) => content.respond(request))));
       }
       if (host !== appHost) return new Response("Not found", { status: 404 });
-      if (pathname.startsWith("/api/")) return api.handler(request);
-      const asset = await options.assets.fetch(request);
-      const shell = new Response(asset.body, asset);
-      shell.headers.set("content-security-policy", shellPolicy(options.contentOrigin));
-      shell.headers.set("referrer-policy", "same-origin");
-      shell.headers.set("x-content-type-options", "nosniff");
-      return shell;
+      if (pathname.startsWith("/api/")) return withHeaders(await api.handler(request), NEVER_A_PAGE);
+      return withHeaders(await options.assets.fetch(request), {
+        "content-security-policy": shellPolicy(options.contentOrigin),
+        "referrer-policy": "same-origin",
+        "x-content-type-options": "nosniff",
+      });
     },
-    sweep: () => runtime.runPromise(ArtifactStore.pipe(Effect.flatMap((service) => service.sweep()))),
+    sweep: () => runtime.runPromise(sweepExpiredFiles(options.db, options.files)),
   };
 };
