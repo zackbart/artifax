@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
 import { ENTRY_PATH, KIND_NAMES, RESEARCH_PATH } from "../artifacts/main-file.ts";
-import { ArtifactNotFound, FileNotFound, FilePath, type StorageFailure } from "../artifacts/model.ts";
+import { type ArtifactNotFound, type FileNotFound, FilePath, type StorageFailure } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textIn, textsIn } from "../artifacts/text.ts";
 import { type Allowed, allowedIn, isQueryName, mayOpen, PUBLIC_PATH } from "../kinds/research/public.ts";

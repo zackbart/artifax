@@ -207,7 +207,10 @@ test("files go straight in at their paths, keep their type and never touch the p
   }
   const { added } = await alice.call<{ added: unknown }>("add_research_files", {
     id,
-    files: [{ path: "notes.md", text: "# Notes" }, { path: "visit", text: "<p>", type: "text/html" }],
+    files: [
+      { path: "notes.md", text: "# Notes" },
+      { path: "visit", text: "<p>", type: "text/html" },
+    ],
   });
   expect(added).toEqual([
     { path: "notes.md", size: 7, type: "text/markdown; charset=utf-8" },
@@ -240,7 +243,7 @@ test("an upload link takes files for one research only, and nothing else", async
   expect((await send(`${link}/a.txt`, new Uint8Array(1), { "content-length": String(90 * MB + 1) })).status).toBe(413);
   expect((await app.fetch(new Request(`${link}/a.txt`, { method: "PUT" }))).status).toBe(411);
   for (const path of ["", "../a.txt", "a%2F..%2Fb.txt", "a//b.txt", "_research/a.txt", "50%25.txt"]) {
-    expect((await send(`${link}/${path}`, new Uint8Array(1), one)).status, path).toBeGreaterThanOrEqual(400);
+    expect((await send(`${link}/${path}`, new Uint8Array(1), one)).status).toBeGreaterThanOrEqual(400);
   }
   const { contentUrl } = await (await api(id)).json<{ contentUrl: string }>();
   expect((await send(`${contentUrl}_research/files/a.txt`, new Uint8Array(1), one)).status).toBe(405);
@@ -249,11 +252,16 @@ test("an upload link takes files for one research only, and nothing else", async
 
 test("a folder with many files comes in pages, and search looks inside every folder", async () => {
   const id = await start();
-  const files = Array.from({ length: 130 }, (_, index) => ({ path: `a/n${String(index).padStart(3, "0")}.txt`, text: "" }));
+  const files = Array.from({ length: 130 }, (_, index) => ({
+    path: `a/n${String(index).padStart(3, "0")}.txt`,
+    text: "",
+  }));
   await alice.call("add_research_files", { id, files });
   await alice.call("add_research_files", {
     id,
-    files: ["a/deep/Oak.txt", "ab/oak.txt", "a%", "oak"].filter((path) => path !== "a%").map((path) => ({ path, text: "x" })),
+    files: ["a/deep/Oak.txt", "ab/oak.txt", "a%", "oak"]
+      .filter((path) => path !== "a%")
+      .map((path) => ({ path, text: "x" })),
   });
   const first = await list(id, { folder: "a" });
   expect([first.folders, first.files.length]).toEqual([[{ path: "a/deep/", files: 1 }], 99]);
@@ -274,7 +282,11 @@ test("a long text file reads in parts that join up, and anything else gets a lin
   let from: number | undefined = 0;
   let parts = 0;
   while (from !== undefined) {
-    const part: { text: string; next?: number } = await alice.call("read_research_file", { id, path: "long.txt", from });
+    const part: { text: string; next?: number } = await alice.call("read_research_file", {
+      id,
+      path: "long.txt",
+      from,
+    });
     read += part.text;
     from = part.next;
     parts += 1;
@@ -283,7 +295,10 @@ test("a long text file reads in parts that join up, and anything else gets a lin
   expect(await alice.refusal("read_research_file", { id, path: "long.txt", from: 9e6 })).toContain("no more of it");
   const bytes = new Uint8Array([137, 80, 78, 71, 0, 255]);
   await upload(id, "photos/a b.png", bytes);
-  const picture = await alice.call<{ text?: string; link: string }>("read_research_file", { id, path: "photos/a b.png" });
+  const picture = await alice.call<{ text?: string; link: string }>("read_research_file", {
+    id,
+    path: "photos/a b.png",
+  });
   expect(picture).toMatchObject({ size: 6, type: "image/png" });
   expect(picture.text).toBeUndefined();
   const whole = await app.fetch(new Request(picture.link));
@@ -437,7 +452,9 @@ test("research can hold a page that comes and goes, but never turns into somethi
   await alice.call("update_artifact", save(2, { remove: ["index.html"] }));
   expect(await alice.refusal("update_artifact", save(3, { remove: ["research.json"] }))).toContain("can't be removed");
   for (const path of ["deck.json", "doc.md"]) {
-    expect(await alice.refusal("update_artifact", save(3, { files: [{ path, text: "" }] }))).toContain("stays research");
+    expect(await alice.refusal("update_artifact", save(3, { files: [{ path, text: "" }] }))).toContain(
+      "stays research",
+    );
   }
   const files = [
     { path: "research.json", text: "{}" },
@@ -457,7 +474,10 @@ test("research can't be copied, and the app and the tool both say why", async ()
   const id = await start({ "index.html": "<h1>Garden</h1>" });
   expect(await alice.refusal("copy_artifact", { id, title: "Copy" })).toContain("can't be copied yet, because");
   const refused = await api(`${id}/copy`, { method: "POST" });
-  expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining("can't be copied yet, because")]);
+  expect([refused.status, await refused.text()]).toEqual([
+    400,
+    expect.stringContaining("can't be copied yet, because"),
+  ]);
 });
 
 test("research needs its own page before it can be public, and a person sees what they'd share", async () => {
@@ -467,7 +487,13 @@ test("research needs its own page before it can be public, and a person sees wha
   const refused = await turnOn();
   expect([refused.status, await refused.text()]).toEqual([400, expect.stringContaining("needs its own page")]);
   await change(id, "CREATE TABLE plants (name TEXT, height INTEGER, cost REAL)");
-  await alice.call("add_research_files", { id, files: [{ path: "photos/a", text: "" }, { path: "photos/b/c", text: "" }] });
+  await alice.call("add_research_files", {
+    id,
+    files: [
+      { path: "photos/a", text: "" },
+      { path: "photos/b/c", text: "" },
+    ],
+  });
   const saved = await alice.call<{ problems: ReadonlyArray<string> }>("update_artifact", {
     id,
     basedOn: 1,
@@ -477,9 +503,9 @@ test("research needs its own page before it can be public, and a person sees wha
         path: "public.json",
         text: JSON.stringify({
           queries: {
-            "tall": "SELECT name, height AS 'how tall?' FROM plants WHERE height > ?",
-            "wrong": "SELECT nope FROM plants",
-            "writes": "DELETE FROM plants",
+            tall: "SELECT name, height AS 'how tall?' FROM plants WHERE height > ?",
+            wrong: "SELECT nope FROM plants",
+            writes: "DELETE FROM plants",
           },
           files: ["photos/", "plan.pdf"],
         }),
@@ -520,8 +546,7 @@ test("people look through rows a page at a time and read a long value in full", 
     readonly rows: ReadonlyArray<ReadonlyArray<unknown>>;
     readonly hasMore: boolean;
   }
-  const page = async (from: number) =>
-    (await api(`${id}/research/page?table=notes&from=${from}`)).json<Page>();
+  const page = async (from: number) => (await api(`${id}/research/page?table=notes&from=${from}`)).json<Page>();
   const [first, second] = [await page(0), await page(50)];
   expect([first.rows.length, first.hasMore, second.rows.length, second.hasMore]).toEqual([50, true, 10, false]);
   expect(first.rows[0]).toEqual([1, `${"x".repeat(200)}…`, "(2 bytes)"]);

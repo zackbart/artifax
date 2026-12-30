@@ -38,11 +38,7 @@ export class ResearchFiles extends Context.Service<
     add(id: string, file: NewFile): Effect.Effect<StoredFile, FileNotFound | StorageFailure>;
     list(id: string, wanted: Wanted): Effect.Effect<Folder, StorageFailure>;
     count(id: string, path?: string): Effect.Effect<number, StorageFailure>;
-    open(
-      id: string,
-      path: string,
-      range?: Range,
-    ): Effect.Effect<OpenedFile, FileNotFound | StorageFailure>;
+    open(id: string, path: string, range?: Range): Effect.Effect<OpenedFile, FileNotFound | StorageFailure>;
     remove(id: string, paths: ReadonlyArray<string>): Effect.Effect<Deleted, StorageFailure>;
   }
 >()("artifax/research/ResearchFiles") {
@@ -122,7 +118,9 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
     const last = found.results.length > FILES_ON_A_PAGE ? shown.at(-1)?.entry : undefined;
     return {
       folders: shown.filter(({ isFolder }) => isFolder === 1).map(({ entry, files }) => ({ path: entry, files })),
-      files: shown.filter(({ isFolder }) => isFolder === 0).map(({ entry, size, type }) => ({ path: entry, size, type })),
+      files: shown
+        .filter(({ isFolder }) => isFolder === 0)
+        .map(({ entry, size, type }) => ({ path: entry, size, type })),
       ...(last !== undefined && { next: last }),
     };
   });

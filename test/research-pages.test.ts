@@ -1,5 +1,7 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, test } from "vitest";
+import { readOnly } from "../src/research/database.ts";
 import { createApp } from "../src/server/app.ts";
 import { agentFor } from "../verify/agent.ts";
 import { APP, options } from "./options.ts";
@@ -70,7 +72,11 @@ const ask = async (root: string, query: string, params?: ReadonlyArray<unknown>)
     body: JSON.stringify({ query, params }),
   });
   const text = await response.text();
-  return { status: response.status, text, rows: response.ok ? (JSON.parse(text) as { rows: unknown }).rows : undefined };
+  return {
+    status: response.status,
+    text,
+    rows: response.ok ? (JSON.parse(text) as { rows: unknown }).rows : undefined,
+  };
 };
 
 const statusOf = async (address: string, init?: RequestInit) => (await fetchFrom(address, init)).status;
@@ -112,7 +118,9 @@ test("a page can't change anything, whatever it sends", async () => {
     "DROP TABLE roofers",
     "/* SELECT */ DROP TABLE roofers",
   ];
-  for (const sql of attempts) expect((await ask(root, sql)).status, sql).toBe(400);
+  for (const sql of attempts) {
+    expect({ sql, ...(await ask(root, sql)) }).toMatchObject({ sql, status: 400 });
+  }
   for (const method of ["PUT", "DELETE", "PATCH", "POST"]) {
     expect(await statusOf(`${root}_research/files/report.txt`, { method })).toBe(405);
     expect(await statusOf(`${root}_research/list`, { method })).toBe(405);
@@ -144,7 +152,7 @@ test("people outside get named queries and listed files, and nothing that hints 
     expect(await (await fetchFrom(`${root}_research/files/report.txt`)).text()).toBe("report");
   }
   for (const query of ["SELECT name FROM roofers", "SELECT 1", "roofers", "by-towns", "", "__proto__", "constructor"]) {
-    expect(await ask(outside, query), query).toMatchObject({
+    expect(await ask(outside, query)).toMatchObject({
       status: 400,
       text: "There is no query by that name for this page.",
     });
@@ -197,8 +205,6 @@ test("a change to public.json counts right away, and off means off at once", asy
 
 test("the database itself undoes whatever a read does", async () => {
   const id = await start();
-  const { runInDurableObject } = await import("cloudflare:test");
-  const { readOnly } = await import("../src/research/database.ts");
   const left = await runInDurableObject(env.RESEARCH.getByName(id), (_, { storage }) => {
     const seen = readOnly(storage, () => {
       storage.sql.exec("DELETE FROM roofers");

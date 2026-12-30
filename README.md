@@ -1,6 +1,6 @@
 # artifax
 
-A private home for the pages, slides, docs and designs you make with AI agents.
+A private home for the pages, slides, docs, designs and research you make with AI agents.
 
 Agents are good at making a plan, a report, a working prototype or a slide deck. Then it ends up lost in a chat or a
 folder. With artifax, an agent saves it once and your team opens it at a link that never changes. When the agent improves
@@ -23,12 +23,13 @@ This is early, and it only runs on your own computer so far.
 - [x] Keep a brand kit: colors, fonts, logos and rules that agents bring into new work
 - [x] Compare designs side by side on a board, at any screen size
 - [x] Write docs together with agents, saved as plain Markdown
+- [x] Keep research: tables of data and any files, which agents fill and search, with a page of its own when you want one
 - [x] Fix words and titles yourself, right on the page
 - [x] Search every title and the words inside, across the whole team
 - [x] Pin the ones everyone needs, so they show first
 - [x] Start a new page or deck from a copy
 - [x] List, search and start docs from a dashboard of your own
-- [x] Share a page or slides with someone outside the team, and stop sharing any time
+- [x] Share a page, slides or research with someone outside the team, and stop sharing any time
 - [ ] Put it online with your team's sign-in
 
 ## Try it
@@ -60,6 +61,7 @@ flowchart TB
 
   artifax --> d1[("<b>D1</b><br/>titles, comments, search,<br/>who made what")]
   artifax --> r2[("<b>R2</b><br/>the files")]
+  artifax --> research[("<b>Durable Objects</b><br/>a database for each research")]
   artifax --> browser["<b>Browser Rendering</b><br/>pictures for agents"]
 ```
 
@@ -88,7 +90,9 @@ artifact, and it's what people outside the team see when you share a link.
 3. `pnpm run deploy:plan` shows what would change, and `pnpm run deploy:prod` does it. Both take `--profile` for the
    Alchemy profile to use.
 
-Taking artifax down keeps its records and files.
+Each research keeps its tables in a database that lives inside the Worker, so removing the Worker would delete them.
+A deploy that would do that stops with an error instead, and so does taking artifax down. Records and files are kept either
+way.
 
 ## Connect your agents
 
@@ -103,7 +107,7 @@ audience, and add this connector:
 remoteMcp("artifax", {
   url: "https://artifax.internal/agent/mcp",
   title: "artifax",
-  description: "Where the team keeps the docs, web pages, slides, design boards and brand kits it makes with agents, each at a permanent link",
+  description: "Where the team keeps the docs, web pages, slides, design boards, brand kits and research it makes with agents, each at a permanent link",
   fetch: (input, init) => env.ARTIFAX.fetch(input, init),
   auth: {
     type: "caller",
@@ -147,6 +151,10 @@ for an agent, never both. Set `HQ_ACCESS_AUD` to your dashboard's Access audienc
 
 Each page runs in a locked box on a separate web address. It can't see your sign-in or your other pages, and it
 can't load anything from the rest of the internet except a short list of well-known code libraries and Google Fonts.
+
+Research works the same way. Its page can read its own data and never change it. Files and rows may come from anywhere, so
+artifax shows them as text and never lets them run. When you share research, people outside get only what its
+`public.json` names, and you see that list before you turn the link on.
 
 ## Work on it
 

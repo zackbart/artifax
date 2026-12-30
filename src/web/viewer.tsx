@@ -4,9 +4,19 @@ import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
 import { EditPanel } from "./edit-panel.tsx";
-import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact, setPinned, setPublic } from "./api.ts";
+import {
+  copyArtifact,
+  getArtifact,
+  isGone,
+  type OpenArtifact,
+  renameArtifact,
+  saidBy,
+  setPinned,
+  setPublic,
+} from "./api.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
+import { ResearchView } from "./research-view.tsx";
 import { SharePanel } from "./share-panel.tsx";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
@@ -17,6 +27,7 @@ import { addressOf, useComments } from "./use-comments.ts";
 import { useDoc } from "./use-doc.ts";
 import { usePresenting } from "./use-presenting.ts";
 import { useWriting } from "./use-writing.ts";
+import { WhatPeopleGet } from "./what-people-get.tsx";
 
 const CHECK_EVERY_MS = 4_000;
 const NOT_YET_SAVED = { saving: "Saving…", failed: "Not saved yet. Trying again." };
@@ -35,6 +46,7 @@ export function Viewer({ id }: { readonly id: string }) {
   const [isSharing, setSharing] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [inUse, setInUse] = useState(false);
+  const [wantsData, setWantsData] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
 
@@ -68,6 +80,9 @@ export function Viewer({ id }: { readonly id: string }) {
   const doc = useDoc(id, frame, { shown, page, address: latest.data?.contentUrl ?? "", onSaved: showSaved });
   const isDeck = shown?.main === "deck.json";
   const keepsItsPlace = isDeck || shown?.main === "board.json";
+  const isResearch = shown?.main === "research.json";
+  const hasPage = !isResearch || shown.files.some(({ path }) => path === "index.html");
+  const isOnData = isResearch && (wantsData || !hasPage);
   const isMidway = picking || comments.draft !== undefined || writing.isWriting;
   const isBusy = (inUse && !keepsItsPlace) || show.presenting || isMidway;
 
@@ -105,8 +120,8 @@ export function Viewer({ id }: { readonly id: string }) {
     try {
       const copy = await copyArtifact(id);
       window.location.assign(`/a/${copy.id}`);
-    } catch {
-      setFailed("The copy didn't work. Try again.");
+    } catch (error) {
+      setFailed(saidBy(error) ?? "The copy didn't work. Try again.");
     }
   };
 
@@ -135,6 +150,11 @@ export function Viewer({ id }: { readonly id: string }) {
   const setSharingOnly = (on: boolean) => {
     closePanels();
     setSharing(on);
+  };
+  const toggleData = () => {
+    closePanels();
+    setInUse(false);
+    setWantsData(!wantsData);
   };
   const toggleSharing = () => setSharingOnly(!isSharing);
 
@@ -175,7 +195,12 @@ export function Viewer({ id }: { readonly id: string }) {
         )}
         {shown !== undefined && !gone && (
           <>
-            {!doc.isDoc && (
+            {isResearch && hasPage && (
+              <Button look="quiet" onClick={toggleData}>
+                {isOnData ? "See the page" : "See the data"}
+              </Button>
+            )}
+            {!doc.isDoc && !isOnData && (
               <Button
                 look="quiet"
                 expanded={writing.isOpen}
@@ -187,16 +212,18 @@ export function Viewer({ id }: { readonly id: string }) {
                 {writing.hasUnsaved && !writing.isOpen ? "Edit (unsaved)" : "Edit"}
               </Button>
             )}
-            <Button
-              look="quiet"
-              expanded={comments.isOpen}
-              onClick={() => {
-                closePanels();
-                if (!comments.isOpen) comments.open();
-              }}
-            >
-              Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
-            </Button>
+            {!isOnData && (
+              <Button
+                look="quiet"
+                expanded={comments.isOpen}
+                onClick={() => {
+                  closePanels();
+                  if (!comments.isOpen) comments.open();
+                }}
+              >
+                Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
+              </Button>
+            )}
             {publicLink !== null && (
               <Button look="quiet" expanded={isSharing} onClick={toggleSharing}>
                 Public
@@ -223,15 +250,18 @@ export function Viewer({ id }: { readonly id: string }) {
         </div>
       ) : shown !== undefined ? (
         <div className="stage">
-          <div ref={stage} className="page" data-presenting={show.presenting}>
-            <iframe
-              key={loaded?.save}
-              ref={frame}
-              title={title}
-              src={loaded?.address}
-              sandbox={FRAME_SANDBOX}
-              onLoad={page.loaded}
-            />
+          {isOnData && <ResearchView artifact={shown} />}
+          <div ref={stage} className="page" data-presenting={show.presenting} hidden={isOnData}>
+            {hasPage && (
+              <iframe
+                key={loaded?.save}
+                ref={frame}
+                title={title}
+                src={loaded?.address}
+                sandbox={FRAME_SANDBOX}
+                onLoad={page.loaded}
+              />
+            )}
             {show.needsAWayOut && (
               <div className="way-out">
                 <Button onClick={show.stop}>Done</Button>
@@ -256,6 +286,8 @@ export function Viewer({ id }: { readonly id: string }) {
           {isSharing && (
             <SharePanel
               link={publicLink}
+              needsAPage={!hasPage}
+              gets={isResearch && <WhatPeopleGet id={id} />}
               onChange={async (isPublic) => {
                 await setPublic(id, isPublic);
                 await client.invalidateQueries({ queryKey });

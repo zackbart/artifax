@@ -52,9 +52,9 @@ test("an agent keeps 30 books and searches 30,000 passages with the ordinary too
   expect((await search("zeppelin")).rows).toEqual([]);
 
   const started = performance.now();
-  for (const words of ["honey", "river NEAR stone", "lantern AND harbor", '"the beekeepers"', "cop*"]) await search(words);
+  for (const words of ["honey", "river NEAR stone", "lantern AND harbor", '"the beekeepers"', "cop*"])
+    await search(words);
   const each = (performance.now() - started) / 5;
-  console.log(`a search took ${each} ms`);
   expect(each).toBeLessThan(FAST_ENOUGH_MS);
 
   const { research } = await alice.call<{ research: { tables: unknown } }>("read_artifact", { id });

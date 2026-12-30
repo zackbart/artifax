@@ -37,6 +37,12 @@ const refused = [
     "src/search/x.ts",
     'import { x } from "../artifacts/store.ts";\nexport const y = x;',
   ],
+  [
+    "a database that decides who may read it",
+    "src/research/y.ts",
+    'import { x } from "../kinds/research/public.ts";\nexport const y = x;',
+  ],
+  ["a kind that reads a database", "src/kinds/z.ts", 'import { x } from "../research/store.ts";\nexport const z = x;'],
   ["a library in the bridge", "src/bridge/v.ts", 'import { x } from "effect";\nexport const v = x;'],
   ["a bare button", "src/web/r.tsx", 'export const R = () => <button type="button">Go</button>;'],
   ["Base UI outside src/web/ui", "src/web/s.ts", 'export { Button } from "@base-ui/react/button";'],

@@ -1,5 +1,6 @@
 import type { Artifact, ArtifactWithFiles, WordChange, Words } from "../artifacts/model.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
+import type { Contents, Folder, Page, Sharing, Value } from "../research/model.ts";
 import type { Excerpt } from "../search/model.ts";
 
 export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string; readonly publicLink: string | null };
@@ -11,11 +12,22 @@ export interface Found {
 
 class ApiError extends Error {
   readonly status: number;
-  constructor(status: number) {
-    super(`The server answered ${status}`);
+  readonly said: string | undefined;
+  constructor(status: number, said?: string) {
+    super(said ?? `The server answered ${status}`);
     this.status = status;
+    this.said = said;
   }
 }
+
+export const saidBy = (error: unknown) => (error instanceof ApiError ? error.said : undefined);
+
+const refusalIn = async (response: Response) => {
+  if (response.status !== 400) return undefined;
+  const body: unknown = await response.json().catch(() => undefined);
+  if (typeof body !== "object" || body === null || !("message" in body)) return undefined;
+  return typeof body.message === "string" ? body.message : undefined;
+};
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
@@ -23,7 +35,7 @@ export const isOutOfDate = (error: unknown) => error instanceof ApiError && erro
 
 const call = async <A>(path: string, init: RequestInit): Promise<A> => {
   const response = await fetch(`/api${path}`, init);
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) throw new ApiError(response.status, await refusalIn(response));
   return response.json();
 };
 
@@ -71,6 +83,25 @@ export const addPicture = (id: string, name: string, bytes: ArrayBuffer) =>
     `${artifactPath(id)}/pictures/${encodeURIComponent(name)}`,
     { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes },
   );
+
+const askResearch = <A>(id: string, path: string, query: Record<string, string>, signal: AbortSignal) =>
+  call<A>(`${artifactPath(id)}/research${path}?${new URLSearchParams(query).toString()}`, { signal });
+
+export const getResearch = (id: string, signal: AbortSignal) => askResearch<Contents>(id, "", {}, signal);
+
+export const getResearchPage = (id: string, table: string, from: number, signal: AbortSignal) =>
+  askResearch<Page>(id, "/page", { table, from: String(from) }, signal);
+
+export const getResearchRow = (id: string, table: string, at: number, signal: AbortSignal) =>
+  askResearch<ReadonlyArray<typeof Value.Type>>(id, "/row", { table, at: String(at) }, signal);
+
+export const getResearchFiles = (
+  id: string,
+  wanted: { readonly folder: string; readonly search: string; readonly after: string },
+  signal: AbortSignal,
+) => askResearch<Folder>(id, "/files", wanted, signal);
+
+export const getSharing = (id: string, signal: AbortSignal) => askResearch<Sharing>(id, "/sharing", {}, signal);
 
 export const listThreads = (id: string, signal: AbortSignal) =>
   call<ReadonlyArray<Thread>>(`${artifactPath(id)}/threads`, { signal });
