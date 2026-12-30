@@ -32,6 +32,11 @@ const refused = [
     "src/comments/u.ts",
     'import { x } from "../artifacts/store.ts";\nexport const u = x;',
   ],
+  [
+    "search that reads artifacts itself",
+    "src/search/x.ts",
+    'import { x } from "../artifacts/store.ts";\nexport const y = x;',
+  ],
   ["a library in the bridge", "src/bridge/v.ts", 'import { x } from "effect";\nexport const v = x;'],
   ["a bare button", "src/web/r.tsx", 'export const R = () => <button type="button">Go</button>;'],
   ["Base UI outside src/web/ui", "src/web/s.ts", 'export { Button } from "@base-ui/react/button";'],

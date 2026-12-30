@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { AGENT_PATH } from "./agent.ts";
 import { createApp } from "./app.ts";
-import { accessIdentity, connectaIdentity, type Identify } from "./identity.ts";
+import { accessIdentity, type Identify, personOrAgentIdentity } from "./identity.ts";
 
 export interface Env {
   readonly DB: D1Database;
@@ -14,10 +14,12 @@ export interface Env {
   readonly ACCESS_TEAM_DOMAIN: string;
   readonly ACCESS_AUD: string;
   readonly CONNECTA_ACCESS_AUD: string;
+  readonly HQ_ACCESS_AUD?: string;
 }
 
 let app: ReturnType<typeof createApp> | undefined;
-let identifyCaller: Identify | undefined;
+let identifyConnecta: Identify | undefined;
+let identifyHq: Identify | undefined;
 
 const appFor = (env: Env) =>
   (app ??= createApp({
@@ -34,20 +36,34 @@ const appFor = (env: Env) =>
 export class ConnectaApi extends WorkerEntrypoint<Env> {
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== AGENT_PATH) return new Response("Not found", { status: 404 });
-    identifyCaller ??= connectaIdentity({
+    identifyConnecta ??= personOrAgentIdentity({
       teamDomain: this.env.ACCESS_TEAM_DOMAIN,
       audience: this.env.CONNECTA_ACCESS_AUD,
     });
-    const signIn = await identifyCaller(request);
+    const signIn = await identifyConnecta(request);
     return signIn.ok
       ? appFor(this.env).agent(request, signIn.author)
       : new Response("Sign in through Connecta", { status: signIn.status });
   }
 }
 
+export class HqApi extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request): Promise<Response> {
+    identifyHq ??= personOrAgentIdentity({
+      teamDomain: this.env.ACCESS_TEAM_DOMAIN,
+      audience: [this.env.HQ_ACCESS_AUD ?? "", this.env.CONNECTA_ACCESS_AUD],
+    });
+    const signIn = await identifyHq(request);
+    return signIn.ok
+      ? appFor(this.env).hq(request, signIn.author)
+      : new Response("Sign in first", { status: signIn.status });
+  }
+}
+
 export default {
   fetch: (request, env) => appFor(env).fetch(request),
   scheduled: async (_event, env) => {
-    await appFor(env).sweep();
+    const app = appFor(env);
+    await Promise.all([app.sweep(), app.catchUpSearch()]);
   },
 } satisfies ExportedHandler<Env>;

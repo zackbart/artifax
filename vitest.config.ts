@@ -10,7 +10,7 @@ export default defineConfig({
             miniflare: {
               compatibilityDate: "2026-12-01",
               compatibilityFlags: ["nodejs_compat"],
-              d1Databases: ["DB"],
+              d1Databases: ["DB", "BEFORE_SEARCH"],
               r2Buckets: ["FILES"],
               bindings: { MIGRATIONS: await readD1Migrations("migrations") },
             },

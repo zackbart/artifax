@@ -1,6 +1,7 @@
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
 import { escapeHtml, type Kind, type Opened, parseJson, pathsOf, type Seen, type View } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
+import { wordsShownIn } from "../shown-text.ts";
 
 const DECK_PATH = "deck.json";
 const SCRIPT = "/slides.js";
@@ -156,5 +157,9 @@ export const slides: Kind = {
       ? ALL_SLIDES
       : { ...ALL_SLIDES, ...ONE_SLIDE, page: `${ENTRY_PATH}#${name}`, only: `#${name}` };
   },
+  words: (opened) =>
+    read(opened)
+      .written.map(([, html]) => wordsShownIn(html, true))
+      .join(" "),
   problems,
 };

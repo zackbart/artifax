@@ -49,6 +49,7 @@ export interface Kind {
   readonly scriptInFramedPages?: string;
   readonly editor?: string;
   readonly view: (opened: Opened, wanted: Wanted) => View;
+  readonly words: (opened: Opened) => string;
   readonly problems: (opened: Opened) => Promise<ReadonlyArray<string>>;
 }
 

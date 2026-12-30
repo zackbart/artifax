@@ -1,7 +1,13 @@
 import type { Artifact, ArtifactWithFiles, WordChange, Words } from "../artifacts/model.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
+import type { Excerpt } from "../search/model.ts";
 
 export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string; readonly publicLink: string | null };
+
+export interface Found {
+  readonly artifact: Artifact;
+  readonly excerpt?: Excerpt;
+}
 
 class ApiError extends Error {
   readonly status: number;
@@ -28,6 +34,12 @@ const artifactPath = (id: string) => `/artifacts/${encodeURIComponent(id)}`;
 
 export const listArtifacts = (signal: AbortSignal) => call<ReadonlyArray<Artifact>>("/artifacts", { signal });
 
+export const searchArtifacts = (words: string, signal: AbortSignal) =>
+  call<{ readonly found: ReadonlyArray<Found>; readonly isComplete: boolean }>(
+    `/search?${new URLSearchParams({ words }).toString()}`,
+    { signal },
+  );
+
 export const getMe = (signal: AbortSignal) => call<{ readonly author: string }>("/me", { signal });
 
 export const getArtifact = (id: string, signal: AbortSignal) => call<OpenArtifact>(artifactPath(id), { signal });
@@ -39,6 +51,9 @@ export const renameArtifact = (id: string, title: string) =>
 
 export const setPublic = (id: string, isPublic: boolean) =>
   send<{ readonly publicLink: string | null }>("PUT", `${artifactPath(id)}/public`, { isPublic });
+
+export const setPinned = (id: string, isPinned: boolean) =>
+  send<Artifact>("PUT", `${artifactPath(id)}/pinned`, { isPinned });
 
 export const findWords = async (id: string, words: Words) =>
   (await send<{ readonly found: boolean }>("POST", `${artifactPath(id)}/words/find`, words)).found;

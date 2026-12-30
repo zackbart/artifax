@@ -5,6 +5,8 @@ import * as fc from "fast-check";
 import { expect, test } from "vitest";
 import { ArtifactStore, type FileChange } from "../src/artifacts/store.ts";
 import { sweepExpiredFiles } from "../src/artifacts/sweep.ts";
+import { SearchStore } from "../src/search/store.ts";
+import { Search } from "../src/server/search.ts";
 
 interface Stored {
   readonly text: string;
@@ -13,12 +15,15 @@ interface Stored {
 
 interface ExpectedArtifact {
   readonly id: string;
+  readonly title: string;
   readonly save: number;
   readonly files: ReadonlyMap<string, Stored>;
 }
 
 const path = fc.constantFrom("a.css", "b.js", "img/c.png");
-const body = fc.string({ maxLength: 12 });
+const WORDS = ["maple", "cedar", "birch"];
+const TITLES = ["Oak", "Elm"];
+const body = fc.oneof(fc.string({ maxLength: 12 }), fc.constantFrom(...WORDS));
 const which = fc.nat({ max: 2 });
 const pause = fc.constantFrom("0 millis", "4 minutes", "59 minutes", "61 minutes");
 const bodies: fc.Arbitrary<Record<string, string>> = fc.dictionary(fc.oneof(path, fc.constant("index.html")), body, {
@@ -34,6 +39,8 @@ const save = fc.record({
   remove: fc.uniqueArray(path, { maxLength: 2 }),
   waitBeforeSaving: pause,
 });
+
+const rename = fc.record({ do: fc.constant("rename" as const), which, title: fc.constantFrom(...TITLES) });
 
 const race = fc.record({
   do: fc.constant("race" as const),
@@ -51,6 +58,8 @@ const step = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant("delete" as const), which }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("wait" as const), time: pause }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("sweep" as const) }) },
+  { weight: 2, arbitrary: rename },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant("search" as const) }) },
 );
 
 type Step = typeof step extends fc.Arbitrary<infer A> ? A : never;
@@ -75,7 +84,23 @@ const play = (steps: ReadonlyArray<Step>) =>
     yield* emptyStorage;
     const store = yield* ArtifactStore;
     const expected = new Map<string, ExpectedArtifact>();
+    const search = yield* Search;
     const usedUploads: Array<FileChange> = [];
+
+    const checkSearch = Effect.gen(function* () {
+      for (const word of [...WORDS, ...TITLES]) {
+        const { found } = yield* search.find(word, 100);
+        const says = (text: string) =>
+          text
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .some((each) => each.startsWith(word.toLowerCase()));
+        const wanted = [...expected.values()].filter(
+          ({ title, files }) => says(title) || says(files.get("index.html")!.text),
+        );
+        expect(found.map(({ artifact }) => artifact.id).toSorted()).toEqual(wanted.map(({ id }) => id).toSorted());
+      }
+    });
 
     const pick = (index: number) => [...expected.values()][index % Math.max(expected.size, 1)];
 
@@ -87,6 +112,7 @@ const play = (steps: ReadonlyArray<Step>) =>
       );
 
     const take = Effect.fnUntraced(function* (next: Step) {
+      if (next.do === "search") return yield* checkSearch;
       if (next.do === "sweep") return void (yield* sweep);
       if (next.do === "wait") return yield* TestClock.adjust(WAITS[next.time]);
       if (next.do === "abandon") return void (yield* upload({ "index.html": next.body }));
@@ -94,7 +120,7 @@ const play = (steps: ReadonlyArray<Step>) =>
         const files = { "index.html": "start", ...next.files };
         const uploads = yield* upload(files);
         const { id, save } = yield* store.create({ title: "Page", files: uploads, by });
-        expected.set(id, { id, save, files: stored(files, uploads) });
+        expected.set(id, { id, title: "Page", save, files: stored(files, uploads) });
         return;
       }
 
@@ -103,7 +129,14 @@ const play = (steps: ReadonlyArray<Step>) =>
 
       if (next.do === "copy") {
         const { id, save } = yield* store.copy({ id: target.id, by });
-        expected.set(id, { id, save, files: target.files });
+        expected.set(id, { id, title: `Copy of ${target.title}`, save, files: target.files });
+        return;
+      }
+
+      if (next.do === "rename") {
+        const { title } = next;
+        const { save } = yield* store.save({ id: target.id, basedOn: target.save, title, files: [], remove: [], by });
+        expected.set(target.id, { ...target, title, save });
         return;
       }
 
@@ -182,6 +215,9 @@ const play = (steps: ReadonlyArray<Step>) =>
     yield* take({ do: "create", files: {} });
     for (const next of steps) yield* take(next);
     yield* checkEveryPage;
+    yield* checkSearch;
+    const kept = yield* Effect.promise(() => env.DB.prepare("SELECT count(*) AS n FROM artifact_words").first("n"));
+    expect(kept).toBe(expected.size);
 
     yield* TestClock.adjust("2 hours");
     yield* sweep;
@@ -190,8 +226,9 @@ const play = (steps: ReadonlyArray<Step>) =>
     expect(yield* storedCount).toBe(live.size);
   });
 
-test("any sequence of saves, races, deletes and sweeps keeps exactly the files each page should have", async () => {
-  const layer = Layer.merge(ArtifactStore.layer(env.DB, env.FILES), TestClock.layer());
+test("any sequence of saves, races, renames, copies, deletes and sweeps keeps the right files, and search agrees", async () => {
+  const stores = Layer.merge(ArtifactStore.layer(env.DB, env.FILES), SearchStore.layer(env.DB));
+  const layer = Search.layer.pipe(Layer.provideMerge(stores), Layer.provideMerge(TestClock.layer()));
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 14, size: "max" }), (steps) =>
       Effect.runPromise(play(steps).pipe(Effect.provide(layer), Effect.scoped)),

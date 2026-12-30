@@ -16,16 +16,18 @@ import { KIND_NAMES, MAIN_FILES } from "../artifacts/main-file.ts";
 import { checkChange, checkNew } from "../artifacts/checks.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textIn } from "../artifacts/text.ts";
-import { agentName, writerName } from "../author.ts";
+import { writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
 import { type Browser, takePictures } from "./camera.ts";
 import { Content } from "./content.ts";
 import { openFile, openWhole } from "./open-file.ts";
 import { rewriteIn } from "./rewrite.ts";
+import { Search } from "./search.ts";
+import { authorLabel, summaryIn, withExcerpt } from "./summary.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
-import { BIGGEST_FILE } from "../limits.ts";
+import { BIGGEST_FILE, MOST_FOUND } from "../limits.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
@@ -33,13 +35,14 @@ const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).j
 
 const INSTRUCTIONS = `artifax keeps web pages, docs and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
-A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with list_artifacts, read brand.json and brand.css, which artifax makes from it, and follow them. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
+A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with search_artifacts, read brand.json and brand.css, which artifax makes from it, and follow them. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
 
 After creating or updating one, fix anything listed in problems, look at it with look_at_artifact if its looks changed, then give the person its link.`;
 
 const FILES = `Each file is a relative path with its text, an upload from create_upload_link, or the artifact to copy it from. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
 
 const MOST_EDITS = 50;
+const USUALLY_FOUND = 20;
 const LONGEST_READ = 2_000_000;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
@@ -65,6 +68,7 @@ const Summary = Schema.Struct({
   createdAt: Schema.String,
   updatedBy: Schema.String,
   updatedAt: Schema.String,
+  pinned: Schema.Boolean.annotate({ description: "Pinned ones show first for the whole team" }),
   publicLink: Schema.optionalKey(Schema.String).annotate({
     description: "Anyone with this link can see the artifact, including people outside the team",
   }),
@@ -90,6 +94,38 @@ const ListArtifacts = Tool.make("list_artifacts", {
   success: Schema.Struct({ artifacts: Schema.Array(Summary) }),
 })
   .annotate(Tool.Readonly, true)
+  .annotate(Tool.OpenWorld, false);
+
+const SearchArtifacts = Tool.make("search_artifacts", {
+  description:
+    "Find artifacts by their titles and the words people read in them, best match first. It covers the whole team's artifacts. Every word has to be there, and the start of a word is enough, so send one or two telling words instead of a sentence.",
+  parameters: Schema.Struct({
+    words: Schema.String,
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MOST_FOUND }))).annotate({
+      description: `How many to return. It's ${USUALLY_FOUND} if you leave it out.`,
+    }),
+  }),
+  success: Schema.Struct({
+    artifacts: Schema.Array(
+      Schema.Struct({
+        ...Summary.fields,
+        excerpt: Schema.optionalKey(Schema.String).annotate({ description: "The part where the words are" }),
+      }),
+    ),
+    note: Schema.optionalKey(Schema.String),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.OpenWorld, false);
+
+const PinArtifact = Tool.make("pin_artifact", {
+  description:
+    "Pin an artifact so it shows first for the whole team, or unpin it. Only do this when a person asks, because everyone sees it.",
+  parameters: Schema.Struct({ id: Id, pinned: Schema.Boolean.annotate({ description: "false unpins it" }) }),
+  success: Summary,
+  failure: ArtifactNotFound,
+})
+  .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
 const ReadArtifact = Tool.make("read_artifact", {
@@ -256,6 +292,8 @@ const ReplyToComment = Tool.make("reply_to_comment", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
+const STILL_READING =
+  "artifax is still reading artifacts that changed, so some may be missing. Search again in a few seconds.";
 const NOT_CHECKED =
   "It was saved, but artifax couldn't check it for problems. Don't save it again. Look at it instead.";
 const MOST_SHOWN = 80;
@@ -286,6 +324,8 @@ const edited =
 
 const Tools = Toolkit.make(
   ListArtifacts,
+  SearchArtifacts,
+  PinArtifact,
   ReadArtifact,
   CreateArtifact,
   CopyArtifact,
@@ -297,8 +337,6 @@ const Tools = Toolkit.make(
   ListComments,
   ReplyToComment,
 );
-
-const authorLabel = (author: string) => agentName(author) ?? author;
 
 const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
   thread: id,
@@ -327,16 +365,14 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
       const content = yield* Content;
       const comments = yield* CommentStore;
 
+      const search = yield* Search;
+
+      const basics = summaryIn(appOrigin);
       const summary = (artifact: Artifact) => ({
-        id: artifact.id,
-        title: artifact.title,
-        kind: KIND_NAMES[artifact.main],
-        link: `${appOrigin}/a/${artifact.id}`,
+        ...basics(artifact),
         save: artifact.save,
-        createdBy: authorLabel(artifact.createdBy),
         createdAt: new Date(artifact.createdAt).toISOString(),
         updatedBy: authorLabel(artifact.updatedBy),
-        updatedAt: new Date(artifact.updatedAt).toISOString(),
         ...withPublicLink(content.publicLink(artifact)),
       });
 
@@ -396,6 +432,16 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
             Effect.map((artifacts) => ({ artifacts: artifacts.map(summary) })),
             Effect.orDie,
           ),
+        search_artifacts: ({ words, limit = USUALLY_FOUND }) =>
+          search.find(words, limit).pipe(
+            Effect.map(({ found, isComplete }) => ({
+              artifacts: found.map(({ artifact, excerpt }) => ({ ...summary(artifact), ...withExcerpt(excerpt) })),
+              ...(!isComplete && { note: STILL_READING }),
+            })),
+            Effect.orDie,
+          ),
+        pin_artifact: ({ id, pinned }) =>
+          store.setPinned(id, pinned).pipe(Effect.map(summary), Effect.catchTag("StorageFailure", Effect.die)),
         read_artifact: Effect.fnUntraced(
           function* ({ id, paths = [] }) {
             const tooBig = (yield* store.get(id)).files.find(

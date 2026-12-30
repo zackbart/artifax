@@ -2,6 +2,7 @@ import { Result } from "effect";
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
 import { type Box, isHtml, type Kind, PAGE_WIDTH, pathsOf, readerOf, screenHeight, viewOfPage } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
+import { wordsShownIn } from "../shown-text.ts";
 import { Board, type Item } from "./model.ts";
 import { boardPage } from "./page.ts";
 
@@ -94,6 +95,17 @@ export const board: Kind = {
           : []),
       ],
     };
+  },
+  words: ({ texts }) => {
+    const found = read(texts.get(BOARD_PATH));
+    if (Result.isFailure(found)) return "";
+    const labels = found.success.rows.flatMap(({ title, note, items }) => [
+      title,
+      note,
+      ...items.flatMap((item) => [item.title, item.note]),
+    ]);
+    const designs = [...filesOn(found.success)].filter(isHtml).map((path) => wordsShownIn(texts.get(path) ?? ""));
+    return [...labels, ...designs].join(" ");
   },
   problems: async (opened) => {
     const saved = new Set(pathsOf(opened));

@@ -126,11 +126,19 @@ test("an agent finds every action described, and only reading is marked safe", a
     "list_artifacts",
     "list_comments",
     "look_at_artifact",
+    "pin_artifact",
     "read_artifact",
     "reply_to_comment",
+    "search_artifacts",
     "update_artifact",
   ]);
-  expect(safe.toSorted()).toEqual(["list_artifacts", "list_comments", "look_at_artifact", "read_artifact"]);
+  expect(safe.toSorted()).toEqual([
+    "list_artifacts",
+    "list_comments",
+    "look_at_artifact",
+    "read_artifact",
+    "search_artifacts",
+  ]);
   expect(destructive.filter((name) => !safe.includes(name)).toSorted()).toEqual([
     "delete_artifact",
     "edit_artifact",

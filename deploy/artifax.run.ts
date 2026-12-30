@@ -19,6 +19,7 @@ export const artifax = Effect.gen(function* () {
   if (linkKey.length < SHORTEST_LINK_KEY) {
     return yield* Effect.die(new Error(`Make CONTENT_LINK_KEY at least ${SHORTEST_LINK_KEY} characters`));
   }
+  const hqAudience = yield* Config.String("HQ_ACCESS_AUD").pipe(Config.withDefault(""));
 
   const records = yield* Cloudflare.D1.Database("Records", {
     name: NAME,
@@ -49,6 +50,7 @@ export const artifax = Effect.gen(function* () {
       ACCESS_TEAM_DOMAIN: yield* Config.NonEmptyString("ACCESS_TEAM_DOMAIN"),
       ACCESS_AUD: yield* Config.NonEmptyString("ACCESS_AUD"),
       CONNECTA_ACCESS_AUD: yield* Config.NonEmptyString("CONNECTA_ACCESS_AUD"),
+      ...(hqAudience !== "" && { HQ_ACCESS_AUD: hqAudience }),
     },
   });
 

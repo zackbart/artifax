@@ -1,11 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Artifact } from "../artifacts/model.ts";
-import { getMe, listArtifacts, startDoc } from "./api.ts";
-import { KIND_CARDS } from "./kinds.tsx";
-import { personName } from "./person.ts";
-import { timeAgo } from "./time.ts";
+import { getMe, listArtifacts, setPinned, startDoc } from "./api.ts";
+import { AboutArtifact, Drawing } from "./about-artifact.tsx";
+import { SearchResults } from "./search-results.tsx";
 import { Button } from "./ui/button.tsx";
+import { PinToggle } from "./ui/pin-toggle.tsx";
+import { SearchField } from "./ui/search-field.tsx";
 import { type TabOption, Tabs } from "./ui/tabs.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
 
@@ -16,7 +17,13 @@ const OPTIONS: ReadonlyArray<TabOption<Shown>> = [
   { value: "everyone", label: "Everyone" },
 ];
 
+const EMPTY: Record<Shown, string> = {
+  mine: "You haven't made anything yet. Start a doc, or ask your agent for a page.",
+  everyone: "Nobody has made anything yet. Start a doc, or ask your agent for a page.",
+};
+
 const shownInAddress = (): Shown => (window.location.hash === "#everyone" ? "everyone" : "mine");
+const wordsInAddress = () => new URLSearchParams(window.location.search).get("q") ?? "";
 
 export function ArtifactList() {
   const me = useQuery({ queryKey: ["me"], queryFn: ({ signal }) => getMe(signal), staleTime: Infinity });
@@ -26,15 +33,17 @@ export function ArtifactList() {
     refetchInterval: 15_000,
   });
   const [shown, setShown] = useState(shownInAddress);
+  const [words, setWords] = useState(wordsInAddress);
+  const isSearching = words.trim() !== "";
 
   useEffect(() => {
     document.title = "artifax";
   }, []);
 
-  const show = (value: Shown) => {
-    window.history.replaceState(null, "", value === "mine" ? "/" : "#everyone");
-    setShown(value);
-  };
+  useEffect(() => {
+    const query = isSearching ? `?${new URLSearchParams({ q: words }).toString()}` : "";
+    window.history.replaceState(null, "", `/${query}${shown === "mine" ? "" : "#everyone"}`);
+  }, [words, isSearching, shown]);
 
   return (
     <>
@@ -45,19 +54,19 @@ export function ArtifactList() {
         <NewDoc />
       </header>
       <main className="list">
-        {me.data !== undefined && artifacts.data !== undefined ? (
-          <Tabs label="Whose pages to show" options={OPTIONS} value={shown} onChange={show}>
-            <Cards
+        <SearchField label="Search everyone's titles and text" value={words} onChange={setWords} />
+        {isSearching ? (
+          <SearchResults words={words.trim()} />
+        ) : me.data !== undefined && artifacts.data !== undefined ? (
+          <Tabs label="Whose pages to show" options={OPTIONS} value={shown} onChange={setShown}>
+            <Shelves
+              pinned={artifacts.data.filter(({ pinnedAt }) => pinnedAt !== null)}
               artifacts={
                 shown === "mine"
                   ? artifacts.data.filter(({ createdBy }) => createdBy === me.data.author)
                   : artifacts.data
               }
-              empty={
-                shown === "mine"
-                  ? "You haven't made anything yet. Start a doc, or ask your agent for a page."
-                  : "Nobody has made anything yet. Start a doc, or ask your agent for a page."
-              }
+              empty={EMPTY[shown]}
             />
           </Tabs>
         ) : (
@@ -101,33 +110,48 @@ function NewDoc() {
   );
 }
 
-function Cards({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact>; readonly empty: string }) {
-  if (artifacts.length === 0) return <p className="notice">{empty}</p>;
+interface ShelvesProps {
+  readonly pinned: ReadonlyArray<Artifact>;
+  readonly artifacts: ReadonlyArray<Artifact>;
+  readonly empty: string;
+}
+
+function Shelves({ pinned, artifacts, empty }: ShelvesProps) {
+  const client = useQueryClient();
+  const pin = useMutation({
+    mutationFn: ({ id, pinnedAt }: Artifact) => setPinned(id, pinnedAt === null),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["artifacts"] }),
+  });
+  const cards = (all: ReadonlyArray<Artifact>) =>
+    all.map((artifact) => <Card key={artifact.id} artifact={artifact} onPin={() => pin.mutate(artifact)} />);
   return (
-    <ul className="cards">
-      {artifacts.map((artifact) => (
-        <Card key={artifact.id} artifact={artifact} />
-      ))}
-    </ul>
+    <>
+      {pin.isError && <p role="alert">That didn't work. Try again.</p>}
+      {pinned.length > 0 && (
+        <section className="pinned" aria-labelledby="pinned">
+          <h2 id="pinned">Pinned</h2>
+          <ul className="cards">{cards(pinned)}</ul>
+        </section>
+      )}
+      {artifacts.length === 0 ? (
+        <p className="notice">{empty}</p>
+      ) : (
+        <ul className="cards">{cards(artifacts.filter(({ pinnedAt }) => pinnedAt === null))}</ul>
+      )}
+    </>
   );
 }
 
-function Card({ artifact }: { readonly artifact: Artifact }) {
-  const { label, drawing } = KIND_CARDS[artifact.main];
+function Card({ artifact, onPin }: { readonly artifact: Artifact; readonly onPin: () => void }) {
   return (
     <li>
       <a href={`/a/${artifact.id}`}>
-        <svg className="drawing" viewBox="0 0 160 96" aria-hidden="true">
-          {drawing}
-        </svg>
+        <Drawing artifact={artifact} />
         <span className="title">{artifact.title}</span>
-        <span className="about-card">
-          <span className="kind">{label}</span>
-          <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>
-          <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
-        </span>
+        <AboutArtifact artifact={artifact} />
         {artifact.publicKey !== null && <span className="tag">Public</span>}
       </a>
+      <PinToggle title={artifact.title} isPinned={artifact.pinnedAt !== null} onToggle={onPin} />
     </li>
   );
 }
