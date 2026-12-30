@@ -130,7 +130,11 @@ const Discussion = Schema.Struct({
   about: Schema.Struct({
     page: Schema.String,
     selector: Schema.String,
+    element: Schema.String,
     words: Schema.String.annotate({ description: "What it said when the comment was made; it may have changed since" }),
+    around: Schema.optionalKey(Schema.Struct({ before: Schema.String, after: Schema.String })).annotate({
+      description: "The letters just before and after the words the person selected, without spaces",
+    }),
   }),
   resolved: Schema.Boolean,
   comments: Schema.Array(Schema.Struct({ by: Schema.String, at: Schema.String, text: Schema.String })),
@@ -155,7 +159,9 @@ const ReplyToComment = Tool.make("reply_to_comment", {
   parameters: Schema.Struct({
     thread: Schema.String,
     text: Schema.String,
-    resolved: Schema.optionalKey(Schema.Boolean).annotate({ description: "Mark the thread as finished" }),
+    resolved: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "true finishes the thread, false opens it again. Leave it out to keep it as it is.",
+    }),
   }),
   success: Discussion,
   failure: Schema.Union([ThreadNotFound, InvalidComment]),
@@ -179,7 +185,13 @@ const authorLabel = (author: string) => agentName(author) ?? author;
 
 const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
   thread: id,
-  about: { page: anchor.page, selector: anchor.selector, words: anchor.text },
+  about: {
+    page: anchor.page,
+    selector: anchor.selector,
+    element: anchor.tag,
+    words: anchor.text,
+    ...(anchor.kind === "words" && { around: anchor.around }),
+  },
   resolved: resolvedAt !== null,
   comments: comments.map(({ createdBy, throughAgent, createdAt, text }) => ({
     by: writerName(createdBy, throughAgent),
@@ -303,10 +315,9 @@ const handlers = (appOrigin: string) =>
             Effect.catchTag("StorageFailure", Effect.die),
           ),
         reply_to_comment: Effect.fnUntraced(
-          function* ({ thread, text, resolved = false }) {
+          function* ({ thread, text, resolved }) {
             const by = yield* Viewer;
-            const replied = yield* comments.reply({ thread, text, by });
-            return discussion(resolved ? yield* comments.resolve({ thread, resolved, by }) : replied);
+            return discussion(yield* comments.reply({ thread, text, resolved, by }));
           },
           Effect.catchTag("StorageFailure", Effect.die),
         ),

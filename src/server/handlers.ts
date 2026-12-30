@@ -49,7 +49,7 @@ export const artifactsLayer = HttpApiBuilder.group(
       ),
       reply: Effect.fnUntraced(
         function* ({ params, payload }) {
-          return yield* comments.reply({ thread: params.id, text: payload.text, by: yield* Viewer });
+          return yield* comments.reply({ thread: params.id, text: payload.text, resolved: false, by: yield* Viewer });
         },
         Effect.catchTag("StorageFailure", Effect.die),
       ),

@@ -3,16 +3,21 @@ import { FilePath } from "../artifacts/model.ts";
 
 const upTo = (length: number) => Schema.String.check(Schema.isMaxLength(length));
 
+const Around = Schema.Struct({ before: upTo(32), after: upTo(32) });
+export type Around = typeof Around.Type;
+
 export const Anchor = Schema.Struct({
+  kind: Schema.Literals(["part", "words"]),
   page: FilePath,
   selector: upTo(4_000),
   tag: upTo(100),
   text: upTo(1_000),
-  around: Schema.optionalKey(Schema.Struct({ before: upTo(32), after: upTo(32) })),
+  around: Around,
 });
 export type Anchor = typeof Anchor.Type;
 
-export const CommentText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(4_000));
+const LONGEST_COMMENT = 4_000;
+export const CommentText = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(LONGEST_COMMENT));
 
 const Comment = Schema.Struct({
   id: Schema.Int,
@@ -43,8 +48,8 @@ export class ThreadNotFound extends Schema.TaggedError<ThreadNotFound>()(
   }
 }
 
-export class InvalidComment extends Schema.TaggedError<InvalidComment>()(
-  "InvalidComment",
-  { message: Schema.String },
-  { httpApiStatus: 422 },
-) {}
+export class InvalidComment extends Schema.TaggedError<InvalidComment>()("InvalidComment", {}, { httpApiStatus: 422 }) {
+  override get message() {
+    return `A comment's text needs between 1 and ${LONGEST_COMMENT} characters. Nothing was saved, so send it again.`;
+  }
+}

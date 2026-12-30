@@ -16,24 +16,27 @@ none of those can decide it.
 
 ## What enforces each rule
 
-| Rule                                                                | Enforced by                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| No comments; a name, type or test says it                           | `artifax/no-comments`, `tools/rules.test.ts`                                    |
-| Storage, server and browser code stay apart                         | import boundaries in `oxlint.config.ts`                                         |
-| Effect never ships to the browser                                   | the same boundaries: `src/web` may only `import type`                           |
-| SQL lives in a store                                                | `no-restricted-properties` on `prepare`                                         |
-| Only `sweep.ts` deletes stored bytes                                | `FileBucket` has no `delete`                                                    |
-| Saves land whole, and no file is lost or leaked                     | `test/store.model.test.ts`, random sequences and races                          |
-| The app origin never serves a page's HTML                           | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| The public address can comment on a page but never change it        | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
-| Connecta says who is calling, and nobody can pretend to be an agent | `test/identity.test.ts`, with real signed tokens                                |
-| What pages may load matches what agents are warned about            | both read `src/server/outside.ts`                                               |
-| A page can't write a comment or read one                            | `src/web/from-page.ts` checks every message, `verify/journeys/comments.spec.ts` |
-| The bridge put in people's pages stays tiny                         | `src/bridge` may only `import type` from elsewhere                              |
-| Pages reach only their own files and a short library list           | `verify/journeys/locked-down.spec.ts`                                           |
-| `dev/worker.ts` skips sign-in but only answers on localhost         | its origins are built from `localhost` and `127.0.0.1`                          |
-| Only `src/web/ui` uses Base UI or bare form elements                | import boundaries and `react/forbid-elements`                                   |
-| No real email addresses in this public repo                         | `tools/rules.test.ts`                                                           |
+| Rule                                                                 | Enforced by                                                                     |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| No comments; a name, type or test says it                            | `artifax/no-comments`, `tools/rules.test.ts`                                    |
+| Storage, server and browser code stay apart                          | import boundaries in `oxlint.config.ts`                                         |
+| Effect never ships to the browser                                    | the same boundaries: `src/web` may only `import type`                           |
+| SQL lives in a store                                                 | `no-restricted-properties` on `prepare`                                         |
+| Only `sweep.ts` deletes stored bytes                                 | `FileBucket` has no `delete`                                                    |
+| Saves land whole, and no file is lost or leaked                      | `test/store.model.test.ts`, random sequences and races                          |
+| The app origin never serves a page's HTML                            | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
+| The public address can comment on a page but never change it         | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| Connecta says who is calling, and nobody can pretend to be an agent  | `test/identity.test.ts`, with real signed tokens                                |
+| What pages may load matches what agents are warned about             | both read `src/server/outside.ts`                                               |
+| A pin never moves to a different part that says the same thing       | `verify/journeys/pins.spec.ts`                                                  |
+| The bridge runs before a page's scripts, so none see or swap a click | `test/comments.test.ts`, `verify/journeys/choosing.spec.ts`                     |
+| Words someone hasn't sent are never lost                             | kept in `use-comments.ts`, `verify/journeys/commenting-together.spec.ts`        |
+| A page can't write a comment or read one                             | `src/web/from-page.ts` checks every message, `verify/journeys/comments.spec.ts` |
+| The bridge put in people's pages stays tiny                          | `src/bridge` may only `import type` from elsewhere                              |
+| Pages reach only their own files and a short library list            | `verify/journeys/locked-down.spec.ts`                                           |
+| `dev/worker.ts` skips sign-in but only answers on localhost          | its origins are built from `localhost` and `127.0.0.1`                          |
+| Only `src/web/ui` uses Base UI or bare form elements                 | import boundaries and `react/forbid-elements`                                   |
+| No real email addresses in this public repo                          | `tools/rules.test.ts`                                                           |
 
 ## Judgment calls
 

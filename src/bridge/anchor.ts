@@ -1,5 +1,21 @@
-import type { Anchor } from "../comments/model.ts";
-import { findWords, lettersIn, surroundings, tidy, withoutSpaces, wordsOf } from "./words.ts";
+import type { Anchor, Around } from "../comments/model.ts";
+import {
+  aroundOf,
+  type Letters,
+  lettersIn,
+  likeness,
+  LIKELY_PLACE,
+  rangeOf,
+  SAME_PLACE,
+  SAME_SIDE,
+  says,
+  spanOf,
+  spansOf,
+  wereReplaced,
+  withoutSpaces,
+  wordsIn,
+  wordsOf,
+} from "./words.ts";
 
 export interface Found {
   readonly target: Element | Range;
@@ -17,31 +33,55 @@ const step = (element: Element) => {
   return twins.length > 1 ? `${tag}:nth-of-type(${twins.indexOf(element) + 1})` : tag;
 };
 
+const INSIDE = " > ";
+
 const selectorFor = (element: Element) => {
   const steps: Array<string> = [];
   for (let current: Element | null = element; current !== null; current = current.parentElement) {
     const named = current.id === "" ? "" : `#${CSS.escape(current.id)}`;
-    if (named !== "" && isOnly(named, current)) return [named, ...steps].join(" > ");
+    if (named !== "" && isOnly(named, current)) return [named, ...steps].join(INSIDE);
     steps.unshift(step(current));
   }
-  return steps.join(" > ");
+  return steps.join(INSIDE);
 };
+
+const isPosition = (selector: string) => selector.includes(INSIDE);
 
 const WHOLE_PAGE = ["html", "body"];
 
-const hasWords = (element: Element, text: string) => text === "" || wordsOf(element) === text;
+const aroundElement = (letters: Letters, element: Element): Around => {
+  const range = document.createRange();
+  range.selectNode(element);
+  return aroundOf(letters, spanOf(letters, range));
+};
 
-export const describeElement = (page: string, element: Element): Anchor =>
+export const describePart = (page: string, element: Element): Anchor =>
   WHOLE_PAGE.includes(element.localName)
-    ? { page, selector: "body", tag: "body", text: "" }
-    : { page, selector: selectorFor(element), tag: element.localName, text: wordsOf(element) };
+    ? { kind: "part", page, selector: "body", tag: "body", text: "", around: { before: "", after: "" } }
+    : {
+        kind: "part",
+        page,
+        selector: selectorFor(element),
+        tag: element.localName,
+        text: wordsOf(element),
+        around: aroundElement(lettersIn(document.body), element),
+      };
 
 export const describeWords = (page: string, range: Range): Anchor | undefined => {
-  const around = surroundings(lettersIn(document.body), range);
   const container = range.commonAncestorContainer;
   const element = container instanceof Element ? container : container.parentElement;
-  if (around === undefined || element === null) return undefined;
-  return { ...describeElement(page, element), text: tidy(range.toString()).slice(0, 1_000), around };
+  if (element === null) return undefined;
+  const text = wordsIn(range, element);
+  if (text === "") return undefined;
+  const letters = lettersIn(document.body);
+  return {
+    kind: "words",
+    page,
+    selector: selectorFor(element),
+    tag: element.localName,
+    text,
+    around: aroundOf(letters, spanOf(letters, range)),
+  };
 };
 
 const query = (selector: string) => {
@@ -52,23 +92,64 @@ const query = (selector: string) => {
   }
 };
 
-export const locate = (anchor: Anchor): Found | undefined => {
-  const element = query(anchor.selector);
-  const home = element?.localName === anchor.tag ? element : null;
-  if (anchor.around !== undefined) {
-    const range = findWords(lettersIn(document.body), anchor.text, anchor.around, home);
-    if (range !== undefined) return { target: range, changed: false };
-    return home === null ? undefined : { target: home, changed: true };
+const isDistinctive = (text: string) => withoutSpaces(text).length >= 16;
+
+const bestOf = <A extends { readonly score: number }>(options: ReadonlyArray<A>) =>
+  options.reduce<A | undefined>(
+    (best, option) => (best === undefined || option.score > best.score ? option : best),
+    undefined,
+  );
+
+const locatePart = (letters: Letters, { selector, tag, text, around }: Anchor): Found | undefined => {
+  const element = query(selector);
+  if (element !== null && !isPosition(selector))
+    return { target: element, changed: text !== "" && !says(element, text) };
+  const home = element?.localName === tag ? element : undefined;
+  const asChanged = home && { target: home, changed: true };
+  if (text === "") return home && { target: home, changed: false };
+
+  const score = (part: Element) => likeness(aroundElement(letters, part), around);
+  const saying = [...document.getElementsByTagName(tag)].filter((part) => says(part, text));
+  const best = bestOf(saying.map((target) => ({ target, score: score(target) })));
+  if (best === undefined) return asChanged;
+  const isUnmistakable = saying.length === 1 && isDistinctive(text);
+  const homeScore = home === undefined ? -1 : score(home);
+  if (home !== undefined && homeScore >= best.score) {
+    if (saying.includes(home)) return { target: home, changed: false };
+    if (homeScore >= SAME_SIDE || !isUnmistakable) return asChanged;
   }
-  if (home !== null && hasWords(home, anchor.text)) return { target: home, changed: false };
-  const twins = anchor.text === "" ? [] : [...document.getElementsByTagName(anchor.tag)];
-  const moved = twins.find((twin) => hasWords(twin, anchor.text));
-  if (moved !== undefined) return { target: moved, changed: false };
+  return best.score >= LIKELY_PLACE || isUnmistakable ? { target: best.target, changed: false } : asChanged;
+};
+
+const locateWords = (letters: Letters, { selector, tag, text, around }: Anchor): Found | undefined => {
+  const element = query(selector);
+  const isNamed = element !== null && !isPosition(selector);
+  const home = isNamed || element?.localName === tag ? element : null;
+  const saying = spansOf(letters, text)
+    .map((span) => ({
+      span,
+      score: likeness(aroundOf(letters, span), around),
+      isHome: home?.contains(letters.nodes[span.start]!) ?? false,
+    }))
+    .filter(({ isHome }) => isHome || !isNamed);
+  const best = bestOf(saying.toSorted((a, b) => Number(b.isHome) - Number(a.isHome)));
+  const isOnlyOne = saying.length === 1 && (saying[0]?.isHome === true || isDistinctive(text));
+  if (
+    best !== undefined &&
+    (best.score >= SAME_PLACE || (!wereReplaced(letters, text, around) && (best.score >= LIKELY_PLACE || isOnlyOne)))
+  ) {
+    return { target: rangeOf(letters, best.span), changed: false };
+  }
   return home === null ? undefined : { target: home, changed: true };
 };
 
-export const stillThere = ({ target, changed }: Found, anchor: Anchor) => {
+export const readPage = () => {
+  const letters = lettersIn(document.body);
+  return (anchor: Anchor) => (anchor.kind === "words" ? locateWords : locatePart)(letters, anchor);
+};
+
+export const stillThere = ({ target, changed }: Found, { text }: Anchor) => {
   if (changed) return false;
-  if (target instanceof Element) return target.isConnected && hasWords(target, anchor.text);
-  return target.startContainer.isConnected && withoutSpaces(target.toString()) === withoutSpaces(anchor.text);
+  if (target instanceof Element) return target.isConnected && (text === "" || says(target, text));
+  return target.startContainer.isConnected && withoutSpaces(target.toString()) === withoutSpaces(text);
 };

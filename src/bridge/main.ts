@@ -1,36 +1,59 @@
-import { describeElement, describeWords, type Found, locate, stillThere } from "./anchor.ts";
-import type { FromPage, Rect, ToPage, Watched } from "./messages.ts";
+import { type Found, readPage, stillThere } from "./anchor.ts";
+import type { FromPage, ToPage, Watched } from "./messages.ts";
+import { startPicking } from "./picking.ts";
+import { bringIntoView, isHidden, visiblePart } from "./visible.ts";
 
 const ENTRY_PATH = "index.html";
-const PICKING_EVENTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "touchstart", "touchend"];
+const LOOK_AGAIN_AFTER_MS = 250;
+const SHARE_OF_TIME_LOOKING = 1 / 20;
 
 const page = decodeURIComponent(location.pathname.split("/").slice(3).join("/")) || ENTRY_PATH;
-const crosshair = new CSSStyleSheet();
-crosshair.replaceSync("* { cursor: crosshair !important; }");
 
 let watched: ReadonlyArray<Watched> = [];
-let found = new Map<string, Found>();
 let lastPlaces = "";
 let waiting = false;
+let mayLookAt = 0;
+let nextLook: number | undefined;
+const found = new Map<string, Found>();
 
 const send = (message: FromPage) => window.parent.postMessage(message, "*");
+const pick = startPicking(page, send);
 
-const rectOf = (target: Element | Range): Rect | null => {
-  const { x, y, width, height } = target.getBoundingClientRect();
-  return width === 0 && height === 0 ? null : { x, y, width, height };
+const lookFor = (lost: ReadonlyArray<Watched>) => {
+  const start = performance.now();
+  const locate = readPage();
+  for (const { id, anchor } of lost) {
+    const place = locate(anchor);
+    if (place === undefined) found.delete(id);
+    else found.set(id, place);
+  }
+  const end = performance.now();
+  mayLookAt = end + Math.max(LOOK_AGAIN_AFTER_MS, (end - start) / SHARE_OF_TIME_LOOKING);
+};
+
+const lookWhenItCan = (lost: ReadonlyArray<Watched>) => {
+  const wait = mayLookAt - performance.now();
+  if (wait <= 0) return lookFor(lost);
+  nextLook ??= window.setTimeout(() => {
+    nextLook = undefined;
+    reportSoon();
+  }, wait);
 };
 
 const report = () => {
   waiting = false;
-  found = new Map(
-    watched.flatMap(({ id, anchor }) => {
-      if (anchor.page !== page) return [];
-      const before = found.get(id);
-      const now = before !== undefined && stillThere(before, anchor) ? before : locate(anchor);
-      return now === undefined ? [] : [[id, now] as const];
-    }),
-  );
-  const places = [...found].map(([id, { target, changed }]) => ({ id, rect: rectOf(target), changed }));
+  if (document.body === null) return;
+  const lost = watched.filter(({ id, anchor }) => {
+    const place = found.get(id);
+    return place === undefined || !stillThere(place, anchor);
+  });
+  if (lost.length > 0) lookWhenItCan(lost);
+  const places = [...found].map(([id, { target, changed }]) => ({
+    id,
+    rect: visiblePart(target),
+    hidden: isHidden(target),
+    changed,
+  }));
   const text = JSON.stringify(places);
   if (text === lastPlaces) return;
   lastPlaces = text;
@@ -43,85 +66,37 @@ const reportSoon = () => {
   requestAnimationFrame(report);
 };
 
-const reveal = (id: string) => {
-  const target = found.get(id)?.target;
-  const element = target instanceof Range ? target.startContainer.parentElement : target;
-  element?.scrollIntoView({ block: "center", behavior: "smooth" });
-};
-
-const swallow = (event: Event) => {
-  event.stopImmediatePropagation();
-  if (event.target instanceof HTMLSelectElement && event.cancelable) event.preventDefault();
-};
-
-const selectedWords = () => {
-  const selection = getSelection();
-  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return undefined;
-  const anchor = describeWords(page, selection.getRangeAt(0));
-  return anchor?.text === "" ? undefined : anchor;
-};
-
-const pickSelection = () => {
-  const anchor = selectedWords();
-  if (anchor === undefined) return false;
-  getSelection()?.removeAllRanges();
-  send({ artifax: "picked", anchor });
-  return true;
-};
-
-const pickClicked = (event: Event) => {
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  if (pickSelection()) return;
-  if (event.target instanceof Element) send({ artifax: "picked", anchor: describeElement(page, event.target) });
-};
-
-const showHovered = (event: Event) => {
-  send({ artifax: "hover", rect: event.target instanceof Element ? rectOf(event.target) : null });
-};
-
-const cancelOnEscape = (event: KeyboardEvent) => {
-  if (event.key !== "Escape") return;
-  event.stopImmediatePropagation();
-  send({ artifax: "cancelled" });
-};
-
-let stopPicking: AbortController | undefined;
-
-const pick = (on: boolean) => {
-  stopPicking?.abort();
-  stopPicking = undefined;
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== crosshair);
-  if (!on || pickSelection()) return;
-  stopPicking = new AbortController();
-  const options = { capture: true, signal: stopPicking.signal };
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, crosshair];
-  for (const name of PICKING_EVENTS) window.addEventListener(name, swallow, options);
-  window.addEventListener("click", pickClicked, options);
-  window.addEventListener("pointerover", showHovered, options);
-  window.addEventListener("keydown", cancelOnEscape, options);
+const watch = (all: ReadonlyArray<Watched>) => {
+  watched = all.filter(({ anchor }) => anchor.page === page);
+  const ids = new Set(watched.map(({ id }) => id));
+  for (const id of found.keys()) if (!ids.has(id)) found.delete(id);
+  lastPlaces = "";
+  mayLookAt = 0;
+  report();
 };
 
 window.addEventListener("message", ({ source, data }: MessageEvent<ToPage>) => {
   if (source !== window.parent) return;
-  if (data.artifax === "watch") {
-    watched = data.watched;
-    lastPlaces = "";
-    report();
-  }
+  if (data.artifax === "hello") send({ artifax: "here" });
+  if (data.artifax === "watch") watch(data.watched);
   if (data.artifax === "pick") pick(data.on);
-  if (data.artifax === "reveal") reveal(data.id);
+  if (data.artifax === "reveal") {
+    const place = found.get(data.id);
+    if (place !== undefined) bringIntoView(place.target);
+  }
 });
 
 for (const name of ["scroll", "resize", "load", "toggle", "transitionend", "animationend"]) {
   window.addEventListener(name, reportSoon, { capture: true, passive: true });
 }
-new ResizeObserver(reportSoon).observe(document.body);
-new MutationObserver(reportSoon).observe(document.documentElement, {
-  subtree: true,
-  childList: true,
-  characterData: true,
-  attributes: true,
-});
 
-send({ artifax: "ready", page });
+document.addEventListener("DOMContentLoaded", () => {
+  new ResizeObserver(reportSoon).observe(document.body);
+  new MutationObserver(reportSoon).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+  send({ artifax: "ready", page });
+});

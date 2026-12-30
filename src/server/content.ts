@@ -56,14 +56,27 @@ const policy = (appOrigin: string) =>
 
 const HTML = TYPES["html"];
 
-const withBridge = (page: Response) =>
-  new HTMLRewriter()
+type Insert = (content: string, options: { readonly html: true }) => unknown;
+
+const BRIDGE = `<script src="${BRIDGE_PATH}"></script>`;
+
+const withBridge = (page: Response) => {
+  let isIn = false;
+  const putBefore = (place: { readonly tagName: string; before: Insert; prepend: Insert }) => {
+    if (isIn || place.tagName === "html") return;
+    isIn = true;
+    if (place.tagName === "head") place.prepend(BRIDGE, { html: true });
+    else place.before(BRIDGE, { html: true });
+  };
+  return new HTMLRewriter()
+    .on("*", { element: putBefore })
     .onDocument({
       end: (document) => {
-        document.append(`<script type="module" src="${BRIDGE_PATH}"></script>`, { html: true });
+        if (!isIn) document.append(BRIDGE, { html: true });
       },
     })
     .transform(page);
+};
 
 const plain = (status: number, message: string) =>
   new Response(message, { status, headers: { "cache-control": "no-store", "content-type": "text/plain" } });

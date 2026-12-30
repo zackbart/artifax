@@ -1,9 +1,10 @@
+import { useEffect, useRef } from "react";
 import { writerName } from "../author.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
 import { personName } from "./person.ts";
 import { timeAgo } from "./time.ts";
 import { ActionButton } from "./ui/action-button.tsx";
-import { Composer } from "./ui/composer.tsx";
+import { Composer, type Unsent } from "./ui/composer.tsx";
 import { Quote } from "./ui/quote.tsx";
 
 const NAMES: Record<string, string> = {
@@ -21,8 +22,8 @@ const NAMES: Record<string, string> = {
   video: "A video",
 };
 
-const labelOf = ({ tag, text, around }: Anchor) =>
-  around === undefined && tag in NAMES && tag !== "a" && tag !== "button"
+const labelOf = ({ kind, tag, text }: Anchor) =>
+  kind === "part" && tag in NAMES && tag !== "a" && tag !== "button"
     ? `${NAMES[tag]}${text === "" || tag === "body" || tag === "table" ? "" : `: ${text}`}`
     : text || (NAMES[tag] ?? "Part of the page");
 
@@ -31,15 +32,21 @@ interface DiscussionProps {
   readonly number: number | undefined;
   readonly note: string | undefined;
   readonly selected: boolean;
+  readonly unsent: Unsent;
   readonly onSelect: () => void;
   readonly onReply: (text: string) => Promise<unknown>;
   readonly onResolve: (resolved: boolean) => Promise<unknown>;
 }
 
-export function Discussion({ thread, number, note, selected, onSelect, onReply, onResolve }: DiscussionProps) {
+export function Discussion(props: DiscussionProps) {
+  const { thread, number, note, selected, unsent, onSelect, onReply, onResolve } = props;
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (selected) item.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   const label = labelOf(thread.anchor);
   return (
-    <li className="discussion" aria-current={selected}>
+    <li ref={item} className="discussion" aria-current={selected}>
       <Quote number={number} onClick={onSelect}>
         {label}
       </Quote>
@@ -55,12 +62,12 @@ export function Discussion({ thread, number, note, selected, onSelect, onReply, 
           <p>{text}</p>
         </article>
       ))}
-      {thread.resolvedAt !== null ? (
+      {number === undefined ? (
         <ActionButton onAct={() => onResolve(false)}>Reopen</ActionButton>
       ) : (
         selected && (
-          <Composer key={thread.comments.length} label="Reply" action="Reply" rows={2} onSend={onReply}>
-            <ActionButton onAct={() => onResolve(true)}>Resolve</ActionButton>
+          <Composer label="Reply" action="Reply" rows={2} unsent={unsent} onSend={onReply}>
+            {thread.resolvedAt === null && <ActionButton onAct={() => onResolve(true)}>Resolve</ActionButton>}
           </Composer>
         )
       )}
@@ -70,6 +77,7 @@ export function Discussion({ thread, number, note, selected, onSelect, onReply, 
 
 export function Draft(props: {
   readonly anchor: Anchor;
+  readonly unsent: Unsent;
   readonly onSend: (text: string) => Promise<unknown>;
   readonly onCancel: () => void;
 }) {
@@ -81,6 +89,7 @@ export function Draft(props: {
         action="Comment"
         rows={3}
         takesFocus
+        unsent={props.unsent}
         onSend={props.onSend}
         onCancel={props.onCancel}
       />

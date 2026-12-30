@@ -1,14 +1,22 @@
-const NOT_SHOWN = "script, style, noscript, template";
-const AROUND = 32;
+import type { Around } from "../comments/model.ts";
 
-interface Letters {
+const NOT_SHOWN = "script, style, noscript, template";
+const REACH = 32;
+
+export interface Letters {
   readonly text: string;
   readonly nodes: ReadonlyArray<Text>;
   readonly offsets: ReadonlyArray<number>;
 }
 
+export interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+
 export const withoutSpaces = (text: string) => text.replaceAll(/\s+/g, "");
-export const tidy = (text: string) => text.replaceAll(/\s+/g, " ").trim();
+const tidy = (text: string) => text.replaceAll(/\s+/g, " ").trim();
+const cut = (text: string, start: number, end: number) => text.slice(start, end).replaceAll(/^\p{Cs}|\p{Cs}$/gu, "");
 
 const textNodes = function* (root: Node) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -33,61 +41,108 @@ export const lettersIn = (root: Node): Letters => {
   return { text, nodes, offsets };
 };
 
-export const wordsOf = (element: Element) => {
+const LONGEST_PART = 200;
+const LABELS = ["alt", "aria-label", "title", "placeholder"];
+
+const everyWordOf = (element: Element) => {
   let words = "";
   for (const node of textNodes(element)) {
     words += ` ${node.data}`;
     if (words.length > 1_000) break;
   }
-  const label = ["alt", "aria-label", "title", "placeholder"].map((name) => element.getAttribute(name));
-  return (tidy(words) || tidy(label.find(Boolean) ?? "")).slice(0, 200);
+  return tidy(words) || tidy(LABELS.map((name) => element.getAttribute(name)).find(Boolean) ?? "");
 };
 
-const sharedLength = (a: string, b: string) => {
+export const wordsOf = (element: Element) => cut(everyWordOf(element), 0, LONGEST_PART);
+
+export const says = (element: Element, text: string) => {
+  const now = withoutSpaces(everyWordOf(element));
+  const before = withoutSpaces(text);
+  return text.length < LONGEST_PART - 1 ? now === before : now.startsWith(before);
+};
+
+export const wordsIn = (range: Range, root: Element) => {
+  let words = "";
+  for (const node of textNodes(root)) {
+    if (!range.intersectsNode(node)) continue;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : node.data.length;
+    words += node.data.slice(start, end);
+  }
+  return cut(tidy(words), 0, 1_000);
+};
+
+const firstThat = (count: number, isPast: (index: number) => boolean) => {
+  let [low, high] = [0, count];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (isPast(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+};
+
+export const spanOf = ({ nodes, offsets }: Letters, range: Range): Span => {
+  const side = (index: number, further: number) => range.comparePoint(nodes[index]!, offsets[index]! + further);
+  const start = firstThat(nodes.length, (index) => side(index, 0) !== -1);
+  return {
+    start,
+    end: Math.max(
+      start,
+      firstThat(nodes.length, (index) => side(index, 1) === 1),
+    ),
+  };
+};
+
+export const aroundOf = ({ text }: Letters, { start, end }: Span): Around => ({
+  before: cut(text, Math.max(0, start - REACH), start),
+  after: cut(text, end, end + REACH),
+});
+
+const PAGE_EDGE = "\n";
+
+const sharedStart = (a: string, b: string) => {
   let length = 0;
-  while (length < a.length && length < b.length && a.charAt(length) === b.charAt(length)) length += 1;
+  while (length < REACH && a.charAt(length) === b.charAt(length)) length += 1;
   return length;
 };
 
-const reversed = (text: string) => [...text].reverse().join("");
-
-export const surroundings = (letters: Letters, range: Range) => {
-  const isInside = (index: number) => {
-    const node = letters.nodes[index];
-    const offset = letters.offsets[index];
-    return node !== undefined && offset !== undefined && range.comparePoint(node, offset) === 0;
-  };
-  const start = letters.nodes.findIndex((node, index) => range.intersectsNode(node) && isInside(index));
-  if (start === -1) return undefined;
-  const length = withoutSpaces(range.toString()).length;
-  return {
-    before: letters.text.slice(Math.max(0, start - AROUND), start),
-    after: letters.text.slice(start + length, start + length + AROUND),
-  };
+const sharedEnd = (a: string, b: string) => {
+  let length = 0;
+  while (length < REACH && a.at(-1 - length) === b.at(-1 - length)) length += 1;
+  return length;
 };
 
-export const findWords = (
-  letters: Letters,
-  text: string,
-  around: { readonly before: string; readonly after: string },
-  home: Element | null,
-) => {
-  const wanted = withoutSpaces(text);
-  if (wanted === "") return undefined;
-  let best: { readonly at: number; readonly score: number } | undefined;
-  for (let at = letters.text.indexOf(wanted); at !== -1; at = letters.text.indexOf(wanted, at + 1)) {
-    const before = letters.text.slice(Math.max(0, at - AROUND), at);
-    const after = letters.text.slice(at + wanted.length, at + wanted.length + AROUND);
-    const node = letters.nodes[at];
-    const isHome = home !== null && node !== undefined && home.contains(node);
-    const score =
-      sharedLength(reversed(before), reversed(around.before)) + sharedLength(after, around.after) + (isHome ? 16 : 0);
-    if (best === undefined || score > best.score) best = { at, score };
-  }
-  if (best === undefined) return undefined;
-  const last = best.at + wanted.length - 1;
+export const likeness = (a: Around, b: Around) =>
+  sharedEnd(a.before.padStart(REACH, PAGE_EDGE), b.before.padStart(REACH, PAGE_EDGE)) +
+  sharedStart(a.after.padEnd(REACH, PAGE_EDGE), b.after.padEnd(REACH, PAGE_EDGE));
+
+export const SAME_PLACE = 2 * REACH - 2;
+export const SAME_SIDE = REACH;
+export const LIKELY_PLACE = REACH / 2;
+
+const positionsOf = function* (text: string, wanted: string) {
+  if (wanted === "") return;
+  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + 1)) yield at;
+};
+
+export const spansOf = ({ text }: Letters, words: string): Array<Span> => {
+  const wanted = withoutSpaces(words);
+  return [...positionsOf(text, wanted)].map((start) => ({ start, end: start + wanted.length }));
+};
+
+export const wereReplaced = ({ text }: Letters, words: string, { before, after }: Around) => {
+  const wanted = withoutSpaces(words);
+  const isTelling = (side: string) => side.length >= LIKELY_PLACE;
+  return (
+    (isTelling(before) && [...positionsOf(text, before)].some((at) => !text.startsWith(wanted, at + before.length))) ||
+    (isTelling(after) && [...positionsOf(text, after)].some((at) => !text.slice(0, at).endsWith(wanted)))
+  );
+};
+
+export const rangeOf = ({ nodes, offsets }: Letters, { start, end }: Span) => {
   const range = document.createRange();
-  range.setStart(letters.nodes[best.at]!, letters.offsets[best.at]!);
-  range.setEnd(letters.nodes[last]!, letters.offsets[last]! + 1);
+  range.setStart(nodes[start]!, offsets[start]!);
+  range.setEnd(nodes[end - 1]!, offsets[end - 1]! + 1);
   return range;
 };

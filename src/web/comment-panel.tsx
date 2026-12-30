@@ -15,6 +15,7 @@ export function CommentPanel({ comments }: { readonly comments: Comments }) {
       number={number}
       note={comments.noteFor(thread)}
       selected={thread.id === comments.selected}
+      unsent={comments.unsentIn(thread.id)}
       onSelect={() => comments.select(thread)}
       onReply={(text) => comments.reply(thread.id, text)}
       onResolve={(isResolved) => comments.resolve(thread.id, isResolved)}
@@ -23,11 +24,11 @@ export function CommentPanel({ comments }: { readonly comments: Comments }) {
 
   return (
     <aside className="comments" aria-label="Comments" data-picking={comments.picking}>
-      <div className="start">
+      <div className="start" aria-live="polite">
         {comments.picking ? (
           <>
             <p>Click any part of the page, or select some words.</p>
-            <Button look="quiet" onClick={comments.cancel}>
+            <Button look="quiet" takesFocus onClick={comments.cancel}>
               Cancel
             </Button>
           </>
@@ -36,7 +37,12 @@ export function CommentPanel({ comments }: { readonly comments: Comments }) {
         )}
       </div>
       {draft !== undefined && (
-        <Draft anchor={draft} onSend={(text) => comments.start(draft, text)} onCancel={comments.cancel} />
+        <Draft
+          anchor={draft}
+          unsent={comments.draftWords}
+          onSend={(text) => comments.start(draft, text)}
+          onCancel={comments.cancel}
+        />
       )}
       {comments.failed && <p className="empty">The comments didn't load. Trying again.</p>}
       {unresolved.length > 0 ? (

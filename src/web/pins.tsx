@@ -22,7 +22,7 @@ const placed = (threads: ReadonlyArray<Thread>, page: LivePage) => {
   const taken: Array<{ readonly x: number; readonly y: number }> = [];
   return threads.flatMap((thread, index) => {
     const rect = page.places?.get(thread.id)?.rect;
-    if (rect === undefined || rect === null || rect.y + rect.height < 0) return [];
+    if (rect === undefined || rect === null) return [];
     const { x: start, y } = rect.x >= PIN + 4 ? beside(rect) : above(rect);
     let x = start;
     while (taken.some((other) => Math.abs(other.x - x) < PIN && Math.abs(other.y - y) < PIN)) x += PIN + 2;

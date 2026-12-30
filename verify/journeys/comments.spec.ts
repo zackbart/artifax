@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { dragOver } from "../commenting.ts";
 import { expect, pageContent, test } from "../fixtures.ts";
 import { heading } from "../samples.ts";
 
@@ -13,29 +13,6 @@ ${more}<h1>Spring pricing</h1>
 interface Threads {
   readonly threads: ReadonlyArray<{ readonly thread: string; readonly about: { readonly words: string } }>;
 }
-
-const dragOver = async (page: Page, words: string) => {
-  const box = await pageContent(page)
-    .locator("body")
-    .evaluate((body, wanted) => {
-      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const at = node.textContent?.indexOf(wanted) ?? -1;
-        if (at === -1) continue;
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + wanted.length);
-        return range.getBoundingClientRect().toJSON() as DOMRect;
-      }
-      throw new Error(`${wanted} isn't on the page`);
-    }, words);
-  const frame = await page.locator("iframe").boundingBox();
-  const middle = frame!.y + box.y + box.height / 2;
-  await page.mouse.move(frame!.x + box.x + 1, middle);
-  await page.mouse.down();
-  await page.mouse.move(frame!.x + box.x + box.width - 1, middle, { steps: 5 });
-  await page.mouse.up();
-};
 
 test("a comment on some words reaches an agent, who fixes them and answers", async ({ page, agent, proof }) => {
   const draft = await agent.create("Spring pricing", PRICING("$180"));
@@ -150,7 +127,8 @@ test("comments fit a phone", async ({ page, agent, proof }) => {
 });
 
 const forger = `<!doctype html><h1>Forger</h1><output></output><script type="module">
-const anchor = { page: "index.html", selector: "h1", tag: "h1", text: "<img src=x onerror=alert(1)>" };
+const text = "<img src=x onerror=alert(1)>";
+const anchor = { kind: "part", page: "index.html", selector: "h1", tag: "h1", text, around: { before: "", after: "" } };
 const send = (message) => window.parent.postMessage(message, "*");
 setInterval(() => {
   send({ artifax: "picked", anchor });

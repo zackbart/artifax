@@ -29,6 +29,7 @@ const call = (method: string, path: string, body?: unknown, author = "alice@exam
   );
 
 const PRICE: Anchor = {
+  kind: "words",
   page: "index.html",
   selector: "#price",
   tag: "p",
@@ -73,7 +74,7 @@ test("an agent sees open threads with the words they're about, and finished ones
   const finished = { thread: done.id, text: "Fixed", resolved: true };
   expect(await alice.call("reply_to_comment", finished)).toMatchObject({ resolved: true });
 
-  const about = { page: "index.html", selector: "#price", words: "$180" };
+  const about = { page: "index.html", selector: "#price", element: "p", words: "$180", around: PRICE.around };
   const comments = [{ by: "alice@example.com", text: "Too high" }];
   const { threads } = await alice.call<{ threads: Array<unknown> }>("list_comments", { id });
   expect(threads).toMatchObject([{ thread: open.id, about, comments }]);
@@ -83,13 +84,20 @@ test("an agent sees open threads with the words they're about, and finished ones
   expect(all.threads[1]).toMatchObject({ comments: [{}, { by: "alice@example.com's agent" }] });
 });
 
-test("replying to a finished thread opens it again", async () => {
+test("a person replying to a finished thread opens it again, and an agent chooses", async () => {
   const { id } = await create();
   const thread = await comment(id);
   const resolved = await call("PUT", `/threads/${thread.id}/resolved`, { resolved: true }, "bob@example.com");
   expect(await resolved.json()).toMatchObject({ resolvedBy: "bob@example.com", resolvedAt: expect.any(Number) });
   const replied = await call("POST", `/threads/${thread.id}/comments`, { text: "Not quite" });
   expect(await replied.json()).toMatchObject({ resolvedAt: null, resolvedBy: null });
+
+  const joe = as("agent:joe");
+  const answer = (more: object) => joe.call("reply_to_comment", { thread: thread.id, text: "Checked", ...more });
+  expect(await answer({ resolved: true })).toMatchObject({ resolved: true });
+  expect(await answer({})).toMatchObject({ resolved: true });
+  expect(await answer({ resolved: false })).toMatchObject({ resolved: false });
+  expect(await answer({})).toMatchObject({ resolved: false });
 });
 
 test("deleting an artifact deletes its comments and nobody else's", async () => {
@@ -128,9 +136,25 @@ test("the pin script reaches every page a person opens, and never the file an ag
   const { id } = await create();
   const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();
   const served = await (await app.fetch(new Request(contentUrl))).text();
-  expect(served).toBe('<p id="price">costs $180 today</p><script type="module" src="/bridge.js"></script>');
+  expect(served).toBe('<script src="/bridge.js"></script><p id="price">costs $180 today</p>');
   const read = await as("agent:joe").call("read_artifact", { id, paths: ["index.html"] });
   expect(read).toMatchObject({ files: [{ text: '<p id="price">costs $180 today</p>' }] });
   const bridge = await app.fetch(new Request(new URL("/bridge.js", contentUrl)));
   expect(bridge.headers.get("access-control-allow-origin")).toBe("*");
+});
+
+test("the pin script runs before anything the page does, however the page is written", async () => {
+  const pages = {
+    "head.html": ["<!doctype html><html><head><base href='https://example.com/'>", "</head><h1>Hi</h1></html>"],
+    "bare.html": ["<!doctype html><!-- note -->", "<script>first()</script><h1>Hi</h1><!-- unclosed"],
+    "words.html": ["Only words", ""],
+  };
+  const written = Object.entries(pages).map(([path, parts]) => [path, parts.join("")]);
+  const { id } = await as("agent:joe").create("Pages", { "index.html": "", ...Object.fromEntries(written) });
+  const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();
+  const serve = async (path: string) => (await app.fetch(new Request(contentUrl + path))).text();
+  const tag = '<script src="/bridge.js"></script>';
+  expect(await serve("head.html")).toMatch(`<head>${tag}<base`);
+  expect(await serve("bare.html")).toBe(pages["bare.html"].join(tag));
+  expect(await serve("words.html")).toBe(pages["words.html"].join(tag));
 });

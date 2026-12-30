@@ -3,13 +3,15 @@ import type { Anchor, Thread } from "../comments/model.ts";
 
 export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string };
 
-export class ApiError extends Error {
+class ApiError extends Error {
   readonly status: number;
   constructor(status: number) {
     super(`The server answered ${status}`);
     this.status = status;
   }
 }
+
+export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 const call = async <A>(path: string, init: RequestInit): Promise<A> => {
   const response = await fetch(`/api${path}`, init);

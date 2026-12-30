@@ -2,13 +2,15 @@ import { type ReactNode, useState } from "react";
 import { Button } from "./button.tsx";
 
 export function ActionButton(props: { readonly onAct: () => Promise<unknown>; readonly children: ReactNode }) {
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<"ready" | "acting" | "failed">("ready");
   const act = async () => {
+    if (state === "acting") return;
+    setState("acting");
     try {
-      setFailed(false);
       await props.onAct();
+      setState("ready");
     } catch {
-      setFailed(true);
+      setState("failed");
     }
   };
   return (
@@ -16,7 +18,7 @@ export function ActionButton(props: { readonly onAct: () => Promise<unknown>; re
       <Button look="quiet" onClick={() => void act()}>
         {props.children}
       </Button>
-      {failed && <p role="alert">That didn't work. Try again.</p>}
+      {state === "failed" && <p role="alert">That didn't work. Try again.</p>}
     </>
   );
 }

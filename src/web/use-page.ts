@@ -1,7 +1,9 @@
-import { type RefObject, useCallback, useEffect, useEffectEvent, useState } from "react";
+import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Place, Rect, ToPage, Watched } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
 import { readFromPage } from "./from-page.ts";
+
+const ANSWERS_WITHIN_MS = 1_000;
 
 interface PageOptions {
   readonly watched: ReadonlyArray<Watched>;
@@ -15,6 +17,7 @@ export interface LivePage {
   readonly places: ReadonlyMap<string, Place> | undefined;
   readonly hovered: Rect | null;
   readonly reveal: (id: string) => void;
+  readonly loaded: () => void;
 }
 
 export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: PageOptions): LivePage => {
@@ -22,12 +25,14 @@ export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: Pag
   const [opened, setOpened] = useState({ path: undefined as string | undefined, times: 0 });
   const [places, setPlaces] = useState<ReadonlyMap<string, Place>>();
   const [hovered, setHovered] = useState<Rect | null>(null);
+  const isThere = useRef(false);
 
   const tell = useCallback((message: ToPage) => frame.current?.contentWindow?.postMessage(message, "*"), [frame]);
 
   const hear = useEffectEvent((event: MessageEvent<unknown>) => {
     if (event.source === null || event.source !== frame.current?.contentWindow) return;
     const message = readFromPage(event.data);
+    if (message !== undefined) isThere.current = true;
     if (message?.artifax === "ready") {
       setPlaces(undefined);
       setOpened(({ times }) => ({ path: message.page, times: times + 1 }));
@@ -49,5 +54,15 @@ export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: Pag
 
   const reveal = useCallback((id: string) => tell({ artifax: "reveal", id }), [tell]);
 
-  return { path: opened.path, places, hovered: picking ? hovered : null, reveal };
+  const loaded = useCallback(() => {
+    isThere.current = false;
+    tell({ artifax: "hello" });
+    window.setTimeout(() => {
+      if (isThere.current) return;
+      setPlaces(undefined);
+      setOpened(({ times }) => ({ path: undefined, times }));
+    }, ANSWERS_WITHIN_MS);
+  }, [tell]);
+
+  return { path: opened.path, places, hovered: picking ? hovered : null, reveal, loaded };
 };

@@ -2,13 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
 import { CommentPanel } from "./comment-panel.tsx";
-import { ApiError, getArtifact, type OpenArtifact } from "./api.ts";
+import { getArtifact, isGone, type OpenArtifact } from "./api.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
-import { useComments } from "./use-comments.ts";
+import { addressOf, useComments } from "./use-comments.ts";
 
 const CHECK_EVERY_MS = 4_000;
 
@@ -20,15 +20,22 @@ export function Viewer({ id }: { readonly id: string }) {
     retry: (failures, error) => !isGone(error) && failures < 2,
   });
   const [shown, setShown] = useState<OpenArtifact>();
+  const [address, setAddress] = useState<string>();
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
-  const comments = useComments(id, shown, frame, (address) => {
-    if (frame.current !== null) frame.current.src = address;
+  const comments = useComments(id, shown, frame, (wanted) => {
+    if (frame.current !== null) frame.current.src = wanted;
   });
-  const { picking } = comments;
+  const { picking, page } = comments;
+  const isCommenting = picking || comments.draft !== undefined;
 
-  if (latest.data !== undefined && latest.data.save !== shown?.save && !inUse) setShown(latest.data);
+  const show = (artifact: OpenArtifact) => {
+    const isStillSaved = artifact.files.some(({ path }) => path === page.path);
+    setShown(artifact);
+    setAddress(page.path !== undefined && isStillSaved ? addressOf(artifact, page.path) : artifact.contentUrl);
+  };
+  if (latest.data !== undefined && latest.data.save !== shown?.save && !inUse && !isCommenting) show(latest.data);
 
   useEffect(() => {
     const noticeFocus = () => {
@@ -72,7 +79,14 @@ export function Viewer({ id }: { readonly id: string }) {
       ) : shown !== undefined ? (
         <div className="stage">
           <div className="page">
-            <iframe key={shown.save} ref={frame} title={title} src={shown.contentUrl} sandbox={FRAME_SANDBOX} />
+            <iframe
+              key={shown.save}
+              ref={frame}
+              title={title}
+              src={address}
+              sandbox={FRAME_SANDBOX}
+              onLoad={page.loaded}
+            />
             {comments.isOpen && (
               <Pins
                 page={comments.page}
@@ -109,5 +123,3 @@ function History({ artifact }: { readonly artifact: OpenArtifact }) {
     </>
   );
 }
-
-const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;

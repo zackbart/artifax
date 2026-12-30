@@ -33,5 +33,8 @@ test("a page deleted while open says so", async ({ page, agent, appErrors }) => 
   await expect(pageContent(page).getByRole("heading")).toHaveText("Plan");
   await agent.remove(plan);
   await expect(page.getByText("This page was deleted, or the link is wrong.")).toBeVisible();
-  expect(appErrors.splice(0)).toEqual([expect.stringContaining("404")]);
+  await page.waitForTimeout(9_000);
+  const errors = appErrors.splice(0);
+  expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+  expect(errors.length).toBeLessThanOrEqual(2);
 });

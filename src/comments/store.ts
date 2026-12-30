@@ -18,6 +18,7 @@ interface StartInput {
 interface ReplyInput {
   readonly thread: string;
   readonly text: string;
+  readonly resolved?: boolean | undefined;
   readonly by: Author;
 }
 
@@ -61,7 +62,7 @@ const COMMENTS = `SELECT comments.id, comments.thread_id AS threadId, comments.t
 const readAnchor = Schema.decodeSync(Schema.fromJsonString(Anchor));
 
 const checkedText = (text: string) =>
-  Schema.decodeEffect(CommentText)(text).pipe(Effect.mapError(({ message }) => new InvalidComment({ message })));
+  Schema.decodeEffect(CommentText)(text).pipe(Effect.mapError(() => new InvalidComment()));
 
 const toThreads = (threads: ReadonlyArray<ThreadRow>, comments: ReadonlyArray<CommentRow>): Array<Thread> => {
   const byThread = Map.groupBy(comments, (comment) => comment.threadId);
@@ -132,23 +133,27 @@ const make = (db: D1Database): CommentStore["Service"] => {
       )
       .bind(text, now, by.author, by.throughAgent ? 1 : 0, thread);
 
-  const setResolved = (thread: string, now: number | null, by: string | null) =>
-    db.prepare("UPDATE threads SET resolved_at = ?, resolved_by = ? WHERE id = ?").bind(now, by, thread);
+  const setResolved = (thread: string, resolved: boolean, now: number, by: Author) =>
+    db
+      .prepare("UPDATE threads SET resolved_at = ?, resolved_by = ? WHERE id = ?")
+      .bind(resolved ? now : null, resolved ? by.author : null, thread);
 
-  const reply = Effect.fn("CommentStore.reply")(function* ({ thread, text, by }: ReplyInput) {
+  const reply = Effect.fn("CommentStore.reply")(function* ({ thread, text, resolved, by }: ReplyInput) {
     const words = yield* checkedText(text);
     const now = yield* Clock.currentTimeMillis;
     const results = yield* attempt(() =>
-      db.batch([addComment(thread, words, now, by), setResolved(thread, null, null), ...readThread(thread)]),
+      db.batch([
+        addComment(thread, words, now, by),
+        ...(resolved === undefined ? [] : [setResolved(thread, resolved, now, by)]),
+        ...readThread(thread),
+      ]),
     );
     return threadIn(results) ?? (yield* new ThreadNotFound({ id: thread }));
   });
 
   const resolve = Effect.fn("CommentStore.resolve")(function* ({ thread, resolved, by }: ResolveInput) {
     const now = yield* Clock.currentTimeMillis;
-    const results = yield* attempt(() =>
-      db.batch([setResolved(thread, resolved ? now : null, resolved ? by.author : null), ...readThread(thread)]),
-    );
+    const results = yield* attempt(() => db.batch([setResolved(thread, resolved, now, by), ...readThread(thread)]));
     return threadIn(results) ?? (yield* new ThreadNotFound({ id: thread }));
   });
 
