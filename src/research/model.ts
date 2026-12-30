@@ -14,7 +14,12 @@ export type Rows = typeof Rows.Type;
 const Column = Schema.Struct({ name: Schema.String, type: Schema.String });
 export type Column = typeof Column.Type;
 
-export const Table = Schema.Struct({ name: Schema.String, rows: Schema.Int, columns: Schema.Array(Column) });
+export const Table = Schema.Struct({
+  name: Schema.String,
+  rows: Schema.Int,
+  columns: Schema.Array(Column),
+  problem: Schema.optionalKey(Schema.String).annotate({ description: "Why it can't be read" }),
+});
 export type Table = typeof Table.Type;
 
 export const Page = Schema.Struct({

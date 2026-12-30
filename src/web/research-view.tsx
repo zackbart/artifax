@@ -39,9 +39,9 @@ export function ResearchView({ artifact }: { readonly artifact: OpenArtifact }) 
   return (
     <div className="data">
       <nav className="shelf" aria-label="Tables and files">
-        {tables.map(({ name, rows }) => (
+        {tables.map(({ name, rows, problem }) => (
           <Button key={name} look="quiet" pressed={name === table?.name} onClick={() => setChosen(name)}>
-            <span>{name}</span> <small>{count.format(rows)}</small>
+            <span>{name}</span> <small>{problem === undefined ? count.format(rows) : "!"}</small>
           </Button>
         ))}
         {files > 0 && (
@@ -52,6 +52,10 @@ export function ResearchView({ artifact }: { readonly artifact: OpenArtifact }) 
       </nav>
       {table === undefined ? (
         <ResearchFiles key={files} id={id} contentUrl={artifact.contentUrl} />
+      ) : table.problem !== undefined ? (
+        <div className="sheet">
+          <p className="notice">This can't be read. {table.problem}</p>
+        </div>
       ) : (
         <ResearchTable key={table.name} id={id} table={table} />
       )}

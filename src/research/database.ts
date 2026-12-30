@@ -89,8 +89,13 @@ export class ResearchDatabase extends DurableObject {
          ORDER BY name`,
         ...NOT_MADE_BY_AGENTS,
       );
-      return found.toArray().map(({ name }) => ({ name, columns: this.#columnsIn(name), rows: this.#rowsIn(name) }));
+      return found.toArray().map(({ name }) => this.#described(name));
     });
+  }
+
+  #described(name: string): Table {
+    const read = outcomeOf(() => ({ columns: this.#columnsIn(name), rows: this.#rowsIn(name) }));
+    return read.ok ? { name, ...read.value } : { name, columns: [], rows: 0, problem: read.message };
   }
 
   #columnsIn(table: string): ReadonlyArray<Column> {
