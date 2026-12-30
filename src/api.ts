@@ -29,6 +29,7 @@ const artifactId = { id: Schema.String };
 
 class ArtifactsApi extends HttpApiGroup.make("artifacts")
   .add(
+    HttpApiEndpoint.get("me", "/me", { success: Schema.Struct({ email: Schema.String }) }),
     HttpApiEndpoint.get("list", "/artifacts", { success: Schema.Array(Artifact) }),
     HttpApiEndpoint.post("create", "/artifacts", {
       payload: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),

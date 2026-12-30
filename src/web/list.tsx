@@ -1,50 +1,96 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { listArtifacts } from "./api.ts";
-import { inkFor, timeAgo } from "./time.ts";
+import { useEffect, useState } from "react";
+import type { Artifact } from "../artifacts/model.ts";
+import { getMe, listArtifacts } from "./api.ts";
+import { personName } from "./person.ts";
+import { timeAgo } from "./time.ts";
+import { Button } from "./ui/button.tsx";
+import { type TabOption, Tabs } from "./ui/tabs.tsx";
+import { Wordmark } from "./ui/wordmark.tsx";
+
+type Shown = "mine" | "everyone";
+
+const OPTIONS: ReadonlyArray<TabOption<Shown>> = [
+  { value: "mine", label: "Mine" },
+  { value: "everyone", label: "Everyone" },
+];
+
+const shownInAddress = (): Shown => (window.location.hash === "#everyone" ? "everyone" : "mine");
 
 export function ArtifactList() {
+  const me = useQuery({ queryKey: ["me"], queryFn: ({ signal }) => getMe(signal), staleTime: Infinity });
   const artifacts = useQuery({
     queryKey: ["artifacts"],
     queryFn: ({ signal }) => listArtifacts(signal),
     refetchInterval: 15_000,
   });
+  const [shown, setShown] = useState(shownInAddress);
 
   useEffect(() => {
     document.title = "artifax";
   }, []);
 
+  const show = (value: Shown) => {
+    window.history.replaceState(null, "", value === "mine" ? "/" : "#everyone");
+    setShown(value);
+  };
+
   return (
-    <main className="list">
-      <h1 className="wordmark">artifax</h1>
-      {artifacts.data === undefined ? (
-        artifacts.isError && (
-          <div className="notice">
-            <p>Your pages didn't load.</p>
-            <button type="button" onClick={() => artifacts.refetch()}>
-              Try again
-            </button>
-          </div>
-        )
-      ) : artifacts.data.length === 0 ? (
-        <div className="notice">
-          <p>No pages yet. Ask your agent to make one and it will show up here.</p>
-        </div>
-      ) : (
-        <ul>
-          {artifacts.data.map((artifact) => (
-            <li key={artifact.id}>
-              <a href={`/a/${artifact.id}`} data-ink={inkFor(artifact.updatedAt)}>
-                <span className="title">{artifact.title}</span>
-                <span className="when">
-                  <span>{artifact.updatedBy}</span>
-                  <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
+    <>
+      <header className="bar strong">
+        <h1>
+          <Wordmark />
+        </h1>
+      </header>
+      <main className="list">
+        {me.data !== undefined && artifacts.data !== undefined ? (
+          <Tabs label="Whose pages to show" options={OPTIONS} value={shown} onChange={show}>
+            <Rows
+              artifacts={
+                shown === "mine"
+                  ? artifacts.data.filter(({ createdBy }) => createdBy === me.data.email)
+                  : artifacts.data
+              }
+              empty={
+                shown === "mine"
+                  ? "You haven't made a page yet. Ask your agent for one and it will show up here."
+                  : "Nobody has made a page yet. Ask your agent for one and it will show up here."
+              }
+            />
+          </Tabs>
+        ) : (
+          (me.isError || artifacts.isError) && (
+            <div className="notice">
+              <p>Your pages didn't load.</p>
+              <Button
+                onClick={() => {
+                  void me.refetch();
+                  void artifacts.refetch();
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )
+        )}
+      </main>
+    </>
+  );
+}
+
+function Rows({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact>; readonly empty: string }) {
+  if (artifacts.length === 0) return <p className="notice">{empty}</p>;
+  return (
+    <ul>
+      {artifacts.map((artifact) => (
+        <li key={artifact.id}>
+          <a href={`/a/${artifact.id}`}>
+            <span className="title">{artifact.title}</span>
+            <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>
+            <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

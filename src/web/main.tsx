@@ -1,4 +1,4 @@
-import "@fontsource-variable/familjen-grotesk/wght.css";
+import "@fontsource-variable/archivo/wght.css";
 import "./styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";

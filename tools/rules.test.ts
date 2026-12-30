@@ -27,6 +27,8 @@ const refused = [
   ["SQL outside a store", "src/server/m.ts", 'export const m = (db: D1Database) => db.prepare("SELECT 1");'],
   ["an effect run inside storage", "src/artifacts/store.ts", "export const n = Effect.runPromise(Effect.void);"],
   ["a server that imports the browser", "src/server/o.ts", 'import { x } from "../web/time.ts";\nexport const o = x;'],
+  ["a bare button", "src/web/r.tsx", 'export const R = () => <button type="button">Go</button>;'],
+  ["Base UI outside src/web/ui", "src/web/s.ts", 'export { Button } from "@base-ui/react/button";'],
 ] as const;
 
 const allowed = [
@@ -36,6 +38,7 @@ const allowed = [
     "// Upstream: https://example.com/issue/1 needs a string\nexport const p = 1;",
   ],
   ["browser types from the server", "src/web/q.ts", 'import type { Api } from "../api.ts";\nexport type Q = Api;'],
+  ["Base UI in src/web/ui", "src/web/ui/t.ts", 'export { Button } from "@base-ui/react/button";'],
   ["SQL in a store", "src/comments/store.ts", 'export const r = (db: D1Database) => db.prepare("SELECT 1");'],
 ] as const;
 

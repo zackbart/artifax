@@ -15,9 +15,3 @@ export const timeAgo = (at: number, now = Date.now()) => {
   const unit = UNITS.find(([, length]) => elapsed >= length);
   return unit === undefined ? "just now" : relative.format(-Math.floor(elapsed / unit[1]), unit[0]);
 };
-
-export const inkFor = (at: number, now = Date.now()) => {
-  const days = (now - at) / DAY_MS;
-  if (days < 2) return "fresh";
-  return days < 21 ? "settled" : "faded";
-};

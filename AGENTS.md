@@ -27,10 +27,13 @@ none of those can decide it.
 | The app origin never serves a page's HTML                   | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts` |
 | Pages reach only their own files and a short library list   | `verify/journeys/locked-down.spec.ts`                            |
 | `dev/worker.ts` skips sign-in but only answers on localhost | its origins are built from `localhost` and `127.0.0.1`           |
+| Only `src/web/ui` uses Base UI or bare form elements        | import boundaries and `react/forbid-elements`                    |
 | No real email addresses in this public repo                 | `tools/rules.test.ts`                                            |
 
 ## Judgment calls
 
+- The black and white look belongs to artifax's own screens. Never add styles, scripts or a logo to someone's page.
+- Anyone on the team can change any page. It still shows who created it.
 - There is no version history, on purpose.
 - Use neutral names in code, tests and docs, never a real company, client or person.
 - Copy a pattern only if you would want it everywhere. Delete what you replace in the same change.

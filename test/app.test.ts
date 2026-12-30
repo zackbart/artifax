@@ -108,6 +108,13 @@ test("an upload can be saved into a page, and an old copy is refused with the ch
   expect(await stale.json()).toMatchObject({ current: 2, changed: [{ path: "logo.png", removed: false }] });
 });
 
+test("anyone on the team can change a page, and it stays its creator's", async () => {
+  const { id } = await create();
+  const body = { basedOn: 1, title: "Better plan" };
+  const saved = await call("POST", `/artifacts/${id}/saves`, body, { "x-test-user": "bob@example.com" });
+  expect(await saved.json()).toMatchObject({ createdBy: "alice@example.com", updatedBy: "bob@example.com" });
+});
+
 test("a deleted page stops opening", async () => {
   const { id } = await create();
   const url = await contentUrl(id);

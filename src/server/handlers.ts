@@ -43,6 +43,7 @@ export const artifactsLayer = HttpApiBuilder.group(
     });
 
     return handlers.handleAll({
+      me: () => Viewer.pipe(Effect.map(({ email }) => ({ email }))),
       list: () => store.list().pipe(Effect.orDie),
       create: Effect.fnUntraced(
         function* ({ payload }) {

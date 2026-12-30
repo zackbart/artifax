@@ -7,7 +7,7 @@ type Files = Readonly<Record<string, string>>;
 
 const asList = (files: Files) => Object.entries(files).map(([path, text]) => ({ path, text }));
 
-export const agentFor = (url: string, email = "agent@example.com") => {
+export const agentFor = (url: string, email = "dev@example.com") => {
   const call = async (method: string, path: string, body?: unknown) => {
     const response = await fetch(`${url}/api${path}`, {
       method,

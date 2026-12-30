@@ -22,6 +22,7 @@
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@tanstack/react-query": "^5.109.0",
     "@zackbart/edge-auth": "0.2.2",
     "effect": "4.2.1",
@@ -31,7 +32,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",
     "@cloudflare/workers-types": "^5.20261208.1",
-    "@fontsource-variable/familjen-grotesk": "^6.0.1",
+    "@fontsource-variable/archivo": "^6.0.1",
     "@playwright/test": "1.65.2",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",

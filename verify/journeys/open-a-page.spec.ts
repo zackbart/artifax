@@ -16,16 +16,16 @@ test("a page an agent saves shows up in the list and works when opened", async (
   await proof("open page");
 });
 
-test("the list puts the newest change first and says who made it", async ({ page, agent, agentNamed }) => {
+test("the list puts the newest change first", async ({ page, agent }) => {
   const older = await agent.create("Pricing", heading("Pricing"));
   await agent.create("Onboarding", heading("Onboarding"));
+  const rows = page.getByRole("listitem");
   await page.goto("/");
-  await expect(page.getByRole("link").first()).toContainText("Onboarding");
+  await expect(rows.first()).toContainText("Onboarding");
 
-  await agentNamed("bob@example.com").save(older, heading("New pricing"));
+  await agent.save(older, heading("New pricing"));
   await page.reload();
-  await expect(page.getByRole("link").first()).toContainText("Pricing");
-  await expect(page.getByRole("link").first()).toContainText("bob@example.com");
+  await expect(rows.first()).toContainText("Pricing");
 });
 
 test("a wrong link says so and leads back to the list", async ({ page, appErrors, proof }) => {

@@ -21,6 +21,12 @@ const boundary = (...patterns: Array<Pattern>): ["error", { patterns: Array<Patt
   { patterns: [nodeModules, localOnly, ...patterns] },
 ];
 
+const browserOnly = {
+  regex: "^(effect(/|$)|(\\.\\./)+(api|artifacts/|server/))",
+  message: "Use `import type`. Importing server code here ships Effect to the browser.",
+  allowTypeImports: true,
+};
+
 const wallClock = [
   { object: "Date", property: "now", message: "Use Effect's Clock.currentTimeMillis, so tests can move time." },
 ];
@@ -91,15 +97,27 @@ export default defineConfig({
       files: ["src/web/**"],
       plugins: ["react", "jsx-a11y"],
       rules: {
+        "react/forbid-elements": [
+          "error",
+          {
+            forbid: ["button", "dialog", "input", "select", "textarea"].map((element) => ({
+              element,
+              message: "Use the component in src/web/ui, or add one there on top of Base UI.",
+            })),
+          },
+        ],
         "react/exhaustive-deps": "error",
         "react/rules-of-hooks": "error",
         "no-restricted-properties": "off",
-        "no-restricted-imports": boundary({
-          regex: "^(effect(/|$)|\\.\\./(api|artifacts/|server/))",
-          message: "Use `import type`. Importing server code here ships Effect to the browser.",
-          allowTypeImports: true,
+        "no-restricted-imports": boundary(browserOnly, {
+          regex: "^@base-ui/",
+          message: "Only src/web/ui uses Base UI directly. Use the component there, or add one.",
         }),
       },
+    },
+    {
+      files: ["src/web/ui/**"],
+      rules: { "no-restricted-imports": boundary(browserOnly), "react/forbid-elements": "off" },
     },
     { files: ["tools/**", "verify/**"], rules: { "no-console": "off" } },
     { files: ["verify/fixtures.ts"], rules: { "no-empty-pattern": "off" } },
