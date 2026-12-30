@@ -16,7 +16,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Save a page with its styles, scripts, data and images
 - [x] Open it, and see changes arrive without a refresh
 - [x] See everything your team has, newest first
-- [ ] Connect your agents
+- [x] Let agents make, read, change and delete pages
 - [ ] Comment on any part of a page
 - [ ] Put it online with your team's sign-in
 
@@ -30,6 +30,30 @@ pnpm run app up
 ```
 
 It prints two links: the list, and a sample page. `pnpm run app down` stops it.
+
+## Connect your agents
+
+Agents reach artifax through [Connecta](https://github.com/zackbart/connecta), over a private line inside your Cloudflare
+account. Nobody signs in twice: a page someone's agent makes belongs to that person, and an agent with its own name shows as
+itself. There is no public address for changing pages.
+
+Bind artifax's `ConnectaApi` to your Connecta as `ARTIFAX`, set `CONNECTA_ACCESS_AUD` on artifax to Connecta's Access
+audience, and add this connector:
+
+```ts
+remoteMcp("artifax", {
+  url: "https://artifax.internal/agent/mcp",
+  title: "artifax",
+  description: "Web pages the team's agents make, each at a permanent link",
+  fetch: (input, init) => env.ARTIFAX.fetch(input, init),
+  auth: {
+    type: "caller",
+    kind: "cloudflare-access",
+    header: "cf-access-jwt-assertion",
+    agents: async (_, { principal }) => `agent:${principal.name}`,
+  },
+});
+```
 
 ## Is it safe to open a page an agent made?
 

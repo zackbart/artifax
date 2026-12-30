@@ -18,7 +18,7 @@ const read = async <A>(path: string, signal: AbortSignal): Promise<A> => {
 
 export const listArtifacts = (signal: AbortSignal) => read<ReadonlyArray<Artifact>>("/artifacts", signal);
 
-export const getMe = (signal: AbortSignal) => read<{ readonly email: string }>("/me", signal);
+export const getMe = (signal: AbortSignal) => read<{ readonly author: string }>("/me", signal);
 
 export const getArtifact = (id: string, signal: AbortSignal) =>
   read<OpenArtifact>(`/artifacts/${encodeURIComponent(id)}`, signal);

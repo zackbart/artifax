@@ -24,7 +24,7 @@ const up = async () => {
   await mkdir(HOME, { recursive: true });
   const instance = await start(HOME);
   await writeFile(STATE, JSON.stringify(instance));
-  const agent = agentFor(instance.url);
+  const agent = agentFor({ url: instance.url });
   await agent.create("Onboarding checklist", heading("Onboarding checklist"));
   const plan = await agent.create("Launch plan", launchPlan);
   console.log(`List: ${instance.url}\nPage: ${instance.url}/a/${plan.id}\nLog:  ${instance.log}`);

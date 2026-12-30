@@ -48,7 +48,7 @@ export function ArtifactList() {
             <Rows
               artifacts={
                 shown === "mine"
-                  ? artifacts.data.filter(({ createdBy }) => createdBy === me.data.email)
+                  ? artifacts.data.filter(({ createdBy }) => createdBy === me.data.author)
                   : artifacts.data
               }
               empty={

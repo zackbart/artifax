@@ -24,7 +24,15 @@ export default defineConfig({
             optimizer: {
               ssr: {
                 enabled: true,
-                include: ["effect", "effect/http", "effect/http-api", "effect/testing", "fast-check"],
+                include: [
+                  "@modelcontextprotocol/client",
+                  "effect",
+                  "effect/ai",
+                  "effect/http",
+                  "effect/http-api",
+                  "effect/testing",
+                  "fast-check",
+                ],
                 rolldownOptions: { external: ["node:assert"] },
               },
             },

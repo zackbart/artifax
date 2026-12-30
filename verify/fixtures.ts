@@ -9,7 +9,7 @@ type Agent = ReturnType<typeof agentFor>;
 
 interface Journey {
   readonly agent: Agent;
-  readonly agentNamed: (email: string) => Agent;
+  readonly agentNamed: (author: string) => Agent;
   readonly proof: (name: string) => Promise<void>;
   readonly appErrors: Array<string>;
 }
@@ -28,8 +28,8 @@ export const test = base.extend<Journey, { readonly url: string }>({
     { scope: "worker", timeout: 60_000 },
   ],
   baseURL: ({ url }, use) => use(url),
-  agent: ({ url }, use) => use(agentFor(url)),
-  agentNamed: ({ url }, use) => use((email) => agentFor(url, email)),
+  agent: ({ url }, use) => use(agentFor({ url })),
+  agentNamed: ({ url }, use) => use((author) => agentFor({ url, headers: { "x-dev-user": author } })),
   appErrors: [
     async ({ page, url }, use) => {
       const errors: Array<string> = [];

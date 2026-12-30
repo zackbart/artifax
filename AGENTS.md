@@ -16,24 +16,29 @@ none of those can decide it.
 
 ## What enforces each rule
 
-| Rule                                                        | Enforced by                                                      |
-| ----------------------------------------------------------- | ---------------------------------------------------------------- |
-| No comments; a name, type or test says it                   | `artifax/no-comments`, `tools/rules.test.ts`                     |
-| Storage, server and browser code stay apart                 | import boundaries in `oxlint.config.ts`                          |
-| Effect never ships to the browser                           | the same boundaries: `src/web` may only `import type`            |
-| SQL lives in a store                                        | `no-restricted-properties` on `prepare`                          |
-| Only `sweep.ts` deletes stored bytes                        | `FileBucket` has no `delete`                                     |
-| Saves land whole, and no file is lost or leaked             | `test/store.model.test.ts`, random sequences and races           |
-| The app origin never serves a page's HTML                   | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts` |
-| Pages reach only their own files and a short library list   | `verify/journeys/locked-down.spec.ts`                            |
-| `dev/worker.ts` skips sign-in but only answers on localhost | its origins are built from `localhost` and `127.0.0.1`           |
-| Only `src/web/ui` uses Base UI or bare form elements        | import boundaries and `react/forbid-elements`                    |
-| No real email addresses in this public repo                 | `tools/rules.test.ts`                                            |
+| Rule                                                                | Enforced by                                                                    |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| No comments; a name, type or test says it                           | `artifax/no-comments`, `tools/rules.test.ts`                                   |
+| Storage, server and browser code stay apart                         | import boundaries in `oxlint.config.ts`                                        |
+| Effect never ships to the browser                                   | the same boundaries: `src/web` may only `import type`                          |
+| SQL lives in a store                                                | `no-restricted-properties` on `prepare`                                        |
+| Only `sweep.ts` deletes stored bytes                                | `FileBucket` has no `delete`                                                   |
+| Saves land whole, and no file is lost or leaked                     | `test/store.model.test.ts`, random sequences and races                         |
+| The app origin never serves a page's HTML                           | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`               |
+| The public address can't change a page                              | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts` |
+| Connecta says who is calling, and nobody can pretend to be an agent | `test/identity.test.ts`, with real signed tokens                               |
+| What pages may load matches what agents are warned about            | both read `src/server/outside.ts`                                              |
+| Pages reach only their own files and a short library list           | `verify/journeys/locked-down.spec.ts`                                          |
+| `dev/worker.ts` skips sign-in but only answers on localhost         | its origins are built from `localhost` and `127.0.0.1`                         |
+| Only `src/web/ui` uses Base UI or bare form elements                | import boundaries and `react/forbid-elements`                                  |
+| No real email addresses in this public repo                         | `tools/rules.test.ts`                                                          |
 
 ## Judgment calls
 
 - The black and white look belongs to artifax's own screens. Never add styles, scripts or a logo to someone's page.
 - Anyone on the team can change any page. It still shows who created it.
 - There is no version history, on purpose.
+- Tool descriptions and errors in `src/server/agent.ts` and `model.ts` are the only manual an agent gets. Say what to do next.
+- Connecta decides who may use artifax through it. artifax only checks who they are.
 - Use neutral names in code, tests and docs, never a real company, client or person.
 - Copy a pattern only if you would want it everywhere. Delete what you replace in the same change.

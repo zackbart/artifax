@@ -1,9 +1,12 @@
 import { Clock, Context, Effect, Layer } from "effect";
-import { ENTRY_PATH } from "../artifacts/model.ts";
+import { ENTRY_PATH, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
+import { OUTSIDE } from "./outside.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
+const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
+const UPLOADS = "upload";
 
 const TYPES: Record<string, string> = {
   avif: "image/avif",
@@ -38,20 +41,12 @@ const TYPES: Record<string, string> = {
 const typeOf = (path: string) =>
   TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
 
-const LIBRARY_HOSTS = ["https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net/npm/", "https://unpkg.com"].join(" ");
-const SCRIPT_HOSTS = [
-  "https://cdn.jsdelivr.net/pyodide/",
-  "https://cdn.tailwindcss.com",
-  "https://code.jquery.com",
-  "https://cdn.plot.ly",
-].join(" ");
-
 const policy = (appOrigin: string) =>
   [
     "default-src 'self' data: blob:",
-    `script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${LIBRARY_HOSTS} ${SCRIPT_HOSTS}`,
-    `style-src 'self' data: blob: 'unsafe-inline' ${LIBRARY_HOSTS} https://fonts.googleapis.com`,
-    `font-src 'self' data: blob: ${LIBRARY_HOSTS} https://fonts.gstatic.com`,
+    `script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${OUTSIDE.script.join(" ")}`,
+    `style-src 'self' data: blob: 'unsafe-inline' ${OUTSIDE.style.join(" ")}`,
+    `font-src 'self' data: blob: ${OUTSIDE.font.join(" ")}`,
     "form-action 'none'",
     "object-src 'none'",
     `frame-ancestors ${appOrigin}`,
@@ -71,6 +66,7 @@ export class Content extends Context.Service<
   Content,
   {
     link(artifactId: string): Effect.Effect<string>;
+    uploadLink(): Effect.Effect<string>;
     respond(request: Request): Effect.Effect<Response>;
   }
 >()("artifax/server/Content") {
@@ -88,28 +84,42 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
       ["sign", "verify"],
     ),
   );
-  const grantBytes = (artifactId: string, expires: string) => new TextEncoder().encode(`${artifactId}:${expires}`);
+  const grantBytes = (allows: string, expires: string) => new TextEncoder().encode(`${allows}:${expires}`);
 
-  const link = Effect.fn("Content.link")(function* (artifactId: string) {
-    const expires = String((yield* Clock.currentTimeMillis) + LINK_LIFETIME_MS);
-    const signature = yield* Effect.promise(() => crypto.subtle.sign("HMAC", key, grantBytes(artifactId, expires)));
-    const grant = `${expires}.${new Uint8Array(signature).toHex()}`;
-    return `${options.contentOrigin}/${artifactId}/${grant}/`;
+  const grant = Effect.fnUntraced(function* (allows: string, lifetime: number) {
+    const expires = String((yield* Clock.currentTimeMillis) + lifetime);
+    const signature = yield* Effect.promise(() => crypto.subtle.sign("HMAC", key, grantBytes(allows, expires)));
+    return `${options.contentOrigin}/${allows}/${expires}.${new Uint8Array(signature).toHex()}`;
   });
 
-  const isGranted = Effect.fnUntraced(function* (artifactId: string, grant: string) {
-    const [, expires, signature] = /^(\d{1,16})\.([0-9a-f]{64})$/.exec(grant) ?? [];
+  const link = (artifactId: string) => grant(artifactId, LINK_LIFETIME_MS).pipe(Effect.map((address) => `${address}/`));
+
+  const uploadLink = () => grant(UPLOADS, UPLOAD_LINK_LIFETIME_MS);
+
+  const isGranted = Effect.fnUntraced(function* (allows: string, proof: string) {
+    const [, expires, signature] = /^(\d{1,16})\.([0-9a-f]{64})$/.exec(proof) ?? [];
     if (expires === undefined || signature === undefined) return false;
     if (Number(expires) <= (yield* Clock.currentTimeMillis)) return false;
     return yield* Effect.promise(() =>
-      crypto.subtle.verify("HMAC", key, Uint8Array.fromHex(signature), grantBytes(artifactId, expires)),
+      crypto.subtle.verify("HMAC", key, Uint8Array.fromHex(signature), grantBytes(allows, expires)),
     );
   });
 
+  const receive = Effect.fn("Content.receive")(function* (request: Request) {
+    if (request.method !== "PUT") return plain(405, "Send the file with PUT");
+    const size = Number(request.headers.get("content-length") ?? Number.NaN);
+    if (!Number.isInteger(size)) return plain(411, "Send the file with its Content-Length");
+    if (size > MAX_FILE_BYTES) return plain(413, `A file can be at most ${MAX_FILE_BYTES} bytes`);
+    const bytes = yield* Effect.promise(() => request.arrayBuffer());
+    const { key: upload } = yield* store.upload(new Uint8Array(bytes)).pipe(Effect.orDie);
+    return Response.json({ upload }, { headers: { "cache-control": "no-store" } });
+  });
+
   const respond = Effect.fn("Content.respond")(function* (request: Request) {
+    const [, artifactId = "", proof = "", ...segments] = new URL(request.url).pathname.split("/");
+    if (!(yield* isGranted(artifactId, proof))) return plain(403, "This link has expired. Get a new one.");
+    if (artifactId === UPLOADS) return yield* receive(request);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Only GET is supported");
-    const [, artifactId = "", grant = "", ...segments] = new URL(request.url).pathname.split("/");
-    if (!(yield* isGranted(artifactId, grant))) return plain(403, "This link has expired. Reload the page.");
 
     const path = yield* Effect.try({
       try: () => decodeURIComponent(segments.join("/")) || ENTRY_PATH,
@@ -133,10 +143,10 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         }
         return new Response(request.method === "HEAD" ? null : object.body, { headers });
       }),
-      Effect.catchTag("FileNotFound", () => Effect.succeed(plain(404, `There is no ${path.value} in this artifact`))),
+      Effect.catchTag("FileNotFound", ({ message }) => Effect.succeed(plain(404, message))),
       Effect.orDie,
     );
   });
 
-  return Content.of({ link, respond });
+  return Content.of({ link, uploadLink, respond });
 });

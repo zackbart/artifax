@@ -1,0 +1,256 @@
+import { Effect, Layer, Schema } from "effect";
+import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
+import { Viewer } from "../api.ts";
+import {
+  type Artifact,
+  ArtifactNotFound,
+  ENTRY_PATH,
+  FileNotFound,
+  InvalidSave,
+  MAX_FILE_BYTES,
+  SaveConflict,
+  UploadExpired,
+} from "../artifacts/model.ts";
+import { ArtifactStore } from "../artifacts/store.ts";
+import { agentName } from "../author.ts";
+import { Content } from "./content.ts";
+import { problemsIn } from "./problems.ts";
+
+export const AGENT_PATH = "/agent/mcp";
+
+const INSTRUCTIONS = `artifax keeps web pages for a team. An artifact is a folder of files with ${ENTRY_PATH} as its main page, at a link that never changes. Everyone on the team can open and change every artifact; nobody outside can.
+
+After creating or updating one, fix anything listed in problems, then give the person its link.`;
+
+const FILES = `Each file is a relative path with either its text or an upload from create_upload_link. ${ENTRY_PATH} is the main page. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
+
+const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
+const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
+
+const IncomingFile = Schema.Union([
+  Schema.Struct({ path: Path, text: Schema.String.annotate({ description: "The whole file" }) }),
+  Schema.Struct({ path: Path, upload: Schema.String.annotate({ description: "The upload that came back" }) }),
+]);
+
+const Summary = Schema.Struct({
+  id: Id,
+  title: Schema.String,
+  link: Schema.String,
+  save: Schema.Int.annotate({ description: "Goes up by one with every save. Pass it as basedOn when you update." }),
+  createdBy: Schema.String,
+  createdAt: Schema.String,
+  updatedBy: Schema.String,
+  updatedAt: Schema.String,
+});
+
+const Saved = Schema.Struct({
+  ...Summary.fields,
+  problems: Schema.Array(Schema.String).annotate({
+    description: "It was saved, but these will look broken to a person. Fix them with another update.",
+  }),
+});
+
+class NotText extends Schema.TaggedError<NotText>()("NotText", { path: Schema.String }) {
+  override get message() {
+    return `${this.path} isn't text, so it can't be read here. To change it, save a new file at the same path.`;
+  }
+}
+
+const ListArtifacts = Tool.make("list_artifacts", {
+  description: "List every artifact on the team, newest change first.",
+  success: Schema.Struct({ artifacts: Schema.Array(Summary) }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.OpenWorld, false);
+
+const ReadArtifact = Tool.make("read_artifact", {
+  description:
+    "See an artifact's files, and the text of the ones you name in paths. Always read a file before you change it.",
+  parameters: Schema.Struct({
+    id: Id,
+    paths: Schema.optionalKey(Schema.Array(Path)).annotate({ description: "The files whose text you want" }),
+  }),
+  success: Schema.Struct({
+    ...Summary.fields,
+    files: Schema.Array(
+      Schema.Struct({ path: Schema.String, size: Schema.Int, text: Schema.optionalKey(Schema.String) }),
+    ),
+  }),
+  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText]),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.OpenWorld, false);
+
+const CreateArtifact = Tool.make("create_artifact", {
+  description: `Save a new web page and get its permanent link. To change an existing one, use update_artifact so its link stays the same. ${FILES}`,
+  parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
+  success: Saved,
+  failure: Schema.Union([InvalidSave, UploadExpired]),
+  dependencies: [Viewer],
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false);
+
+const UpdateArtifact = Tool.make("update_artifact", {
+  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. ${FILES}`,
+  parameters: Schema.Struct({
+    id: Id,
+    basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
+    title: Schema.optionalKey(Schema.String),
+    files: Schema.optionalKey(Schema.Array(IncomingFile)),
+    remove: Schema.optionalKey(Schema.Array(Path)).annotate({ description: "Files to remove" }),
+  }),
+  success: Saved,
+  failure: Schema.Union([ArtifactNotFound, SaveConflict, InvalidSave, UploadExpired]),
+  dependencies: [Viewer],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false);
+
+const DeleteArtifact = Tool.make("delete_artifact", {
+  description: "Delete an artifact and all its files for everyone. This can't be undone, so only do it when asked.",
+  parameters: Schema.Struct({ id: Id }),
+  success: Schema.Struct({ deleted: Id }),
+  failure: ArtifactNotFound,
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false);
+
+const CreateUploadLink = Tool.make("create_upload_link", {
+  description: `Get a link for sending images and other files that aren't text, or are too long to write out. Send each file with: curl --upload-file logo.png "<link>". Each one answers with its own {"upload": "..."}, to use once in create_artifact or update_artifact within an hour. The link works for 15 minutes and for any number of files, up to ${MAX_FILE_BYTES / 1024 / 1024} MB each.`,
+  success: Schema.Struct({ link: Schema.String }),
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false);
+
+const Tools = Toolkit.make(
+  ListArtifacts,
+  ReadArtifact,
+  CreateArtifact,
+  UpdateArtifact,
+  DeleteArtifact,
+  CreateUploadLink,
+);
+
+const authorLabel = (author: string) => agentName(author) ?? author;
+
+const isPage = (path: string) => /\.html?$/i.test(path);
+
+const handlers = (appOrigin: string) =>
+  Tools.toLayer(
+    Effect.gen(function* () {
+      const store = yield* ArtifactStore;
+      const content = yield* Content;
+
+      const summary = (artifact: Artifact) => ({
+        id: artifact.id,
+        title: artifact.title,
+        link: `${appOrigin}/a/${artifact.id}`,
+        save: artifact.save,
+        createdBy: authorLabel(artifact.createdBy),
+        createdAt: new Date(artifact.createdAt).toISOString(),
+        updatedBy: authorLabel(artifact.updatedBy),
+        updatedAt: new Date(artifact.updatedAt).toISOString(),
+      });
+
+      const receive = (files: ReadonlyArray<typeof IncomingFile.Type>) =>
+        Effect.forEach(
+          files,
+          (file) =>
+            "upload" in file
+              ? Effect.succeed(file)
+              : store
+                  .upload(new TextEncoder().encode(file.text))
+                  .pipe(Effect.map((upload) => ({ path: file.path, upload: upload.key }))),
+          { concurrency: 6 },
+        );
+
+      const saved = Effect.fnUntraced(
+        function* (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) {
+          const { files } = yield* store.get(artifact.id);
+          const paths = new Set(files.map((file) => file.path));
+          const pages = new Set([ENTRY_PATH, ...changed.map((file) => file.path).filter(isPage)]);
+          const problems = yield* Effect.forEach(
+            pages,
+            Effect.fnUntraced(function* (page) {
+              const { object } = yield* store.open(artifact.id, page);
+              return yield* Effect.promise(() => problemsIn(page, new Response(object.body), paths));
+            }),
+          );
+          return problems.flat();
+        },
+        (problems, artifact) =>
+          problems.pipe(
+            Effect.catchTags({ ArtifactNotFound: () => Effect.succeed([]), FileNotFound: () => Effect.succeed([]) }),
+            Effect.map((found) => ({ ...summary(artifact), problems: found })),
+          ),
+      );
+
+      const readText = Effect.fnUntraced(function* (id: string, path: string) {
+        const { object } = yield* store.open(id, path);
+        const bytes = yield* Effect.promise(() => object.arrayBuffer());
+        return yield* Effect.try({
+          try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+          catch: () => new NotText({ path }),
+        });
+      });
+
+      return Tools.of({
+        list_artifacts: () =>
+          store.list().pipe(
+            Effect.map((artifacts) => ({ artifacts: artifacts.map(summary) })),
+            Effect.orDie,
+          ),
+        read_artifact: Effect.fnUntraced(
+          function* ({ id, paths = [] }) {
+            const { files, ...artifact } = yield* store.get(id);
+            const texts = new Map(
+              yield* Effect.forEach(
+                paths,
+                (path) => readText(id, path).pipe(Effect.map((text) => [path, text] as const)),
+                { concurrency: 6 },
+              ),
+            );
+            return {
+              ...summary(artifact),
+              files: files.map((file) => {
+                const text = texts.get(file.path);
+                return text === undefined ? file : { ...file, text };
+              }),
+            };
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
+        create_artifact: Effect.fnUntraced(
+          function* ({ title, files }) {
+            const { author } = yield* Viewer;
+            const artifact = yield* store.create({ title, files: yield* receive(files), by: author });
+            return yield* saved(artifact, files);
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
+        update_artifact: Effect.fnUntraced(
+          function* ({ id, basedOn, title, files = [], remove = [] }) {
+            const { author } = yield* Viewer;
+            const received = yield* receive(files);
+            const artifact = yield* store.save({ id, basedOn, title, files: received, remove, by: author });
+            return yield* saved(artifact, files);
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
+        delete_artifact: ({ id }) =>
+          store.remove(id).pipe(Effect.as({ deleted: id }), Effect.catchTag("StorageFailure", Effect.die)),
+        create_upload_link: () => content.uploadLink().pipe(Effect.map((link) => ({ link }))),
+      });
+    }),
+  );
+
+export const agentLayer = (options: { readonly appOrigin: string }) =>
+  McpServer.layerHttpRequestScoped({
+    name: "artifax",
+    version: "1",
+    instructions: INSTRUCTIONS,
+    path: AGENT_PATH,
+    protocols: [McpProtocol.v2026_07_28],
+    registrations: McpServer.toolkit(Tools).pipe(Layer.provide(handlers(options.appOrigin))),
+  });

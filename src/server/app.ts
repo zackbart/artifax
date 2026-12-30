@@ -1,9 +1,10 @@
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
-import { Api } from "../api.ts";
+import { Api, Viewer } from "../api.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { sweepExpiredFiles } from "../artifacts/sweep.ts";
+import { agentLayer } from "./agent.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
 import type { Identify } from "./identity.ts";
@@ -58,6 +59,9 @@ export const createApp = (options: AppOptions) => {
       Layer.provide(HttpServer.layerServices),
     ),
   );
+  const agent = HttpRouter.toWebHandler(
+    agentLayer(options).pipe(Layer.provide(services), Layer.provide(HttpServer.layerServices)),
+  );
   const contentHost = new URL(options.contentOrigin).host;
   const appHost = new URL(options.appOrigin).host;
 
@@ -75,6 +79,7 @@ export const createApp = (options: AppOptions) => {
         "x-content-type-options": "nosniff",
       });
     },
+    agent: (request: Request, author: string) => agent.handler(request, Context.make(Viewer, { author })),
     sweep: () => runtime.runPromise(sweepExpiredFiles(options.db, options.files)),
   };
 };
