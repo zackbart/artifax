@@ -176,6 +176,32 @@ test("words keep trying to save when the connection drops", async ({ page, agent
   appErrors.length = 0;
 });
 
+test("nobody is asked to choose between their own words when the reply to a save is lost", async ({
+  page,
+  agent,
+  appErrors,
+}) => {
+  const doc = await agent.create("Spring plan", { "doc.md": "Hello\n" });
+  await openDoc(page, doc);
+  await page.route(
+    "**/doc",
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await text(page).getByText("Hello").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" there");
+  await expect.poll(reader(agent.call as Call, doc.id)).toBe("Hello there\n");
+  await page.keyboard.type(" friend");
+  await expect.poll(reader(agent.call as Call, doc.id), { timeout: 10_000 }).toBe("Hello there friend\n");
+  await expect(notice(page)).toBeHidden();
+  await isSaved(page);
+  appErrors.length = 0;
+});
+
 test("someone adds a picture, a link and pasted Markdown", async ({ page, agent, proof }) => {
   const doc = await agent.create("Spring plan", { "doc.md": "See the roof\n" });
   await openDoc(page, doc);

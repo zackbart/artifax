@@ -39,6 +39,27 @@ pnpm run app up
 
 It prints two links: the list, and a sample page. `pnpm run app down` stops it.
 
+## How it fits together
+
+```mermaid
+flowchart TB
+  team(["Your team"]) --> access["<b>Cloudflare Access</b><br/>your sign-in"]
+  agents(["Your AI agents"]) --> connecta["<b>Connecta</b><br/>says who is calling"]
+  guests(["Someone you sent a public link"])
+
+  access -->|open, comment, write, share| artifax
+  connecta -->|make, read, change, look| artifax
+  guests -->|only see that one page| artifax
+
+  artifax["<b>artifax</b><br/>one Cloudflare Worker<br/>shows each page in a locked box on its own web address"]
+
+  artifax --> d1[("<b>D1</b><br/>titles, comments,<br/>who made what")]
+  artifax --> r2[("<b>R2</b><br/>the files")]
+  artifax --> browser["<b>Browser Rendering</b><br/>pictures for agents"]
+```
+
+Each company gets its own copy of all of this, so nothing is shared between them.
+
 ## Connect your agents
 
 Agents reach artifax through [Connecta](https://github.com/zackbart/connecta), over a private line inside your Cloudflare
@@ -65,8 +86,8 @@ remoteMcp("artifax", {
 
 ## Is it safe to open a page an agent made?
 
-Each page runs in a locked box on a separate web address. It can't see your sign-in, your other pages or the rest of the
-internet. The one exception is a short list of well-known code libraries and Google Fonts.
+Each page runs in a locked box on a separate web address. It can't see your sign-in or your other pages, and it
+can't load anything from the rest of the internet except a short list of well-known code libraries and Google Fonts.
 
 ## Work on it
 

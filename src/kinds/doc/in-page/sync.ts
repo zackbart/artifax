@@ -21,6 +21,7 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
   let shared = text;
   let known: Known = recognize(text, editor.state.doc);
   let saving: Written | undefined;
+  let unanswered: ReadonlyArray<Written> = [];
   let theirs: string | undefined;
   let lastBy = "Someone";
   let isWaiting = false;
@@ -28,6 +29,12 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
   let waitingSince: number | undefined;
 
   const written = () => writeDoc(editor.state.doc, known);
+
+  const landed = (own: Written) => {
+    shared = own.text;
+    known = own.known;
+    unanswered = [];
+  };
 
   const show = (merged: string, isUndoable: boolean) => {
     editor.view.dispatch(bringIn(editor.state.tr, nodesIn(merged)).setMeta("addToHistory", isUndoable));
@@ -62,6 +69,7 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     }
     theirs = undefined;
     shared = latest;
+    unanswered = [];
     show(merged, false);
     host.settled();
     if (prefer === undefined) {
@@ -83,8 +91,12 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     isWaiting = false;
     try {
       const latest = await host.read();
+      const own = unanswered.find((attempt) => attempt.text === latest);
       if (saving !== undefined) isWaiting = true;
-      else if (latest !== shared) bringInTheirs(latest);
+      else if (own !== undefined && theirs === undefined) {
+        landed(own);
+        saveSoon();
+      } else if (latest !== shared) bringInTheirs(latest);
       else if (theirs !== undefined) {
         theirs = undefined;
         host.settled();
@@ -109,10 +121,8 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     },
     saved: (answer: "saved" | "changed" | "failed", by = lastBy) => {
       if (saving === undefined) return;
-      if (answer === "saved") {
-        shared = saving.text;
-        known = saving.known;
-      }
+      if (answer === "saved") landed(saving);
+      if (answer === "failed") unanswered = [...unanswered, saving];
       saving = undefined;
       if (answer === "failed") {
         waitingSince = undefined;
