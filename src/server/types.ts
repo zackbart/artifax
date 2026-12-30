@@ -1,3 +1,5 @@
+export const UNKNOWN_TYPE = "application/octet-stream";
+
 export const TYPES: Record<string, string> = {
   avif: "image/avif",
   css: "text/css; charset=utf-8",
@@ -28,5 +30,4 @@ export const TYPES: Record<string, string> = {
   xml: "application/xml; charset=utf-8",
 };
 
-export const typeOf = (path: string) =>
-  TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
+export const typeOf = (path: string) => TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? UNKNOWN_TYPE;

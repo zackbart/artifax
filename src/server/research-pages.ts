@@ -3,7 +3,7 @@ import type { ArtifactNotFound, FileNotFound, StorageFailure } from "../artifact
 import { ResearchRefused, Value } from "../research/model.ts";
 import type { ResearchFiles } from "../research/store.ts";
 import { checkPath, type Reader, type Research } from "./research.ts";
-import { typeOf } from "./types.ts";
+import { typeOf, UNKNOWN_TYPE } from "./types.ts";
 
 const LONGEST_QUESTION = 3_000_000;
 const BIGGEST_STORED_FILE_MB = 90;
@@ -26,8 +26,12 @@ const TEXT = "text/plain; charset=utf-8";
 
 const baseOf = (type: string) => (type.split(";")[0] ?? "").trim().toLowerCase();
 
-export const keptType = (path: string, given: string | null | undefined) =>
-  given != null && A_TYPE.test(given) && !SAYS_NOTHING.test(given) ? given.toLowerCase() : typeOf(path);
+export const keptType = (path: string, given: string | null | undefined) => {
+  const fromEnding = typeOf(path);
+  if (given == null || !A_TYPE.test(given) || SAYS_NOTHING.test(given)) return fromEnding;
+  const isOnlyADefault = baseOf(given) === "text/plain" && fromEnding !== UNKNOWN_TYPE;
+  return isOnlyADefault ? fromEnding : given.toLowerCase();
+};
 
 const servedType = (type: string, asText: boolean) => {
   const base = baseOf(type);

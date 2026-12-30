@@ -735,6 +735,11 @@ a {
   min-height: 0;
 }
 
+.rows,
+.sheet > footer {
+  grid-column: 1;
+}
+
 .rows {
   overflow: auto;
 }
