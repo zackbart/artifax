@@ -3,8 +3,8 @@
   font:
     400 1rem/1.4 system-ui,
     sans-serif;
-  background: #e7e7e4;
-  color: #111111;
+  background: #efefec;
+  color: #1f1f1e;
   cursor: grab;
   overflow: scroll;
   user-select: none;
@@ -44,6 +44,7 @@ main {
 
 h2 {
   font-size: 72px;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
@@ -82,7 +83,7 @@ figure {
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -90,7 +91,7 @@ figure {
 }
 
 .name small {
-  color: #595956;
+  color: #6b6a65;
   font-size: 1em;
   font-weight: 400;
 }
@@ -122,7 +123,7 @@ figure > p {
 }
 
 [data-live] .shown {
-  box-shadow: 0 0 0 calc(2px / var(--zoom)) #111111;
+  box-shadow: 0 0 0 calc(2px / var(--zoom)) #1f1f1e;
   cursor: default;
 }
 
@@ -141,10 +142,13 @@ figure > p {
   bottom: 16px;
   display: flex;
   align-items: center;
-  border: 1px solid #111111;
+  padding: 0.25rem;
+  border: 1px solid #ebebe8;
+  border-radius: 0.75rem;
   background: #ffffff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: default;
 }
 
@@ -153,10 +157,11 @@ figure > p {
 }
 
 .controls button {
-  min-width: 2.25rem;
-  min-height: 2.25rem;
-  padding: 0 0.75rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 0.625rem;
   border: 0;
+  border-radius: 0.5rem;
   background: none;
   color: inherit;
   font: inherit;
@@ -164,7 +169,7 @@ figure > p {
 }
 
 .controls button:hover {
-  background: #f1f1ee;
+  background: #f3f3f1;
 }
 
 .controls output {
@@ -173,7 +178,7 @@ figure > p {
 }
 
 :focus-visible {
-  outline: 2px solid #111111;
+  outline: 2px solid #1f1f1e;
   outline-offset: 2px;
 }
 

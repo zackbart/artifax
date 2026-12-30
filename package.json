@@ -45,7 +45,6 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",
     "@cloudflare/workers-types": "^5.20261208.1",
-    "@fontsource-variable/archivo": "^6.0.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "1.65.2",
     "@types/mdast": "^4.0.4",

@@ -38,7 +38,7 @@ export function ArtifactList() {
 
   return (
     <>
-      <header className="bar strong">
+      <header className="bar list-bar">
         <h1>
           <Wordmark />
         </h1>

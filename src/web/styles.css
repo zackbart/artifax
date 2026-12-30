@@ -1,18 +1,19 @@
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#ffffff, #171716);
-  --bar: light-dark(#ffffff, #111111);
-  --hover: light-dark(#f4f4f2, #20201e);
-  --rule: light-dark(#e2e2df, #2d2d2a);
-  --ink: light-dark(#111111, #f1f1ee);
-  --muted: light-dark(#595956, #9e9e98);
-  --gutter: clamp(1rem, 4vw, 1.75rem);
+  --paper: light-dark(#ffffff, #1b1b1a);
+  --soft: light-dark(#f3f3f1, #2a2a28);
+  --pressed: light-dark(#e8e8e5, #363633);
+  --rule: light-dark(#ebebe8, #30302d);
+  --field: light-dark(#d3d3cf, #4a4a46);
+  --ink: light-dark(#1f1f1e, #ecebe7);
+  --muted: light-dark(#6b6a65, #a3a29b);
+  --corner: 0.5rem;
+  --lift: 0 4px 16px rgb(0 0 0 / 10%);
+  --gutter: clamp(1rem, 4vw, 1.5rem);
   font:
-    400 0.9375rem/1.5 "Archivo Variable",
-    system-ui,
+    400 0.9375rem/1.5 system-ui,
     sans-serif;
   font-variant-numeric: tabular-nums;
-  word-spacing: 0.08em;
   background: var(--paper);
   color: var(--ink);
 }
@@ -45,17 +46,20 @@ a {
   outline-offset: 2px;
 }
 
+:is(textarea, input):focus-visible {
+  outline-offset: -1px;
+}
+
 .button {
-  min-height: 1.875rem;
+  min-height: 2rem;
   padding: 0.25rem 0.75rem;
-  border: 1px solid var(--ink);
-  border-radius: 1px;
+  border: 0;
+  border-radius: var(--corner);
   background: var(--ink);
-  color: var(--bar);
+  color: var(--paper);
   font: inherit;
   font-size: 0.8125rem;
-  font-weight: 600;
-  word-spacing: inherit;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -67,7 +71,19 @@ a {
 
 .button.quiet:hover,
 .button.quiet[aria-expanded="true"] {
-  background: var(--hover);
+  background: var(--soft);
+}
+
+.discussion[aria-current="true"] .button.quiet {
+  background: var(--pressed);
+}
+
+.panel .button.quiet {
+  background: var(--soft);
+}
+
+.panel .button.quiet:hover {
+  background: var(--pressed);
 }
 
 .button:disabled {
@@ -79,9 +95,9 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 1.0625rem;
+  font-size: 1rem;
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
   text-decoration: none;
 }
 
@@ -92,24 +108,18 @@ a {
 .bar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  min-height: 2.875rem;
-  padding: 0.375rem var(--gutter);
-  border-bottom: 1px solid var(--rule);
-  background: var(--bar);
+  gap: 0.375rem;
+  min-height: 3rem;
+  padding: 0.5rem var(--gutter);
 }
 
-.bar.strong {
-  min-height: 3.5rem;
-  border-bottom: 2px solid var(--ink);
-}
-
-.bar.strong h1 {
+.list-bar h1 {
   flex: 1;
 }
 
 .notice {
   display: grid;
+  align-content: start;
   justify-items: start;
   gap: 1rem;
   max-width: 34rem;
@@ -118,23 +128,26 @@ a {
 }
 
 .list {
-  max-width: 64rem;
-  padding: 0.75rem var(--gutter) 4rem;
+  max-width: 52rem;
+  margin-inline: auto;
+  padding: 1rem var(--gutter) 4rem;
 }
 
 .tabs {
   display: flex;
-  gap: 1.25rem;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
 }
 
 .tabs button {
-  min-height: 2.75rem;
-  padding: 0;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--corner);
   background: none;
   color: var(--muted);
   font: inherit;
+  font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -145,7 +158,7 @@ a {
 }
 
 .tabs button[aria-selected="true"] {
-  border-color: var(--ink);
+  background: var(--soft);
 }
 
 .list ul {
@@ -157,14 +170,15 @@ a {
   grid-template-columns: minmax(0, 1fr) 8rem 7rem;
   gap: 0.125rem 1.25rem;
   align-items: baseline;
-  padding-block: 0.875rem;
-  border-bottom: 1px solid var(--rule);
+  padding: 0.6875rem 0.75rem;
+  border-radius: var(--corner);
   color: var(--muted);
+  font-size: 0.875rem;
   text-decoration: none;
 }
 
 .list li a:hover {
-  background: var(--hover);
+  background: var(--soft);
 }
 
 .list li a > span {
@@ -173,7 +187,7 @@ a {
 
 .list .title {
   color: var(--ink);
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 
@@ -188,12 +202,15 @@ a {
   height: 100dvh;
 }
 
+.viewer .bar {
+  border-bottom: 1px solid var(--rule);
+}
+
 .viewer h1 {
   flex: 1;
   overflow: hidden;
-  padding-inline-start: 0.75rem;
-  border-inline-start: 1px solid var(--rule);
-  font-weight: 600;
+  padding-inline-start: 0.625rem;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -202,6 +219,7 @@ a {
   display: flex;
   flex: none;
   gap: 1rem;
+  margin-inline-end: 0.375rem;
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -232,10 +250,10 @@ a {
   height: 1.5rem;
   padding: 0;
   border: 0;
-  border-radius: 1px;
+  border-radius: 50%;
   outline: 2px solid #ffffff;
-  background: #111111;
-  box-shadow: 0 1px 4px 2px rgb(0 0 0 / 30%);
+  background: #1f1f1e;
+  box-shadow: 0 2px 8px 2px rgb(0 0 0 / 22%);
   color: #ffffff;
   font: inherit;
   font-size: 0.75rem;
@@ -247,16 +265,16 @@ a {
 .pin[aria-pressed="true"],
 .pin:focus-visible {
   z-index: 1;
-  outline: 2px solid #111111;
+  outline: 2px solid #1f1f1e;
   background: #ffffff;
-  color: #111111;
+  color: #1f1f1e;
 }
 
 .outline {
   position: absolute;
   inset: 0 auto auto 0;
-  border-radius: 1px;
-  outline: 2px solid #111111;
+  border-radius: 0.25rem;
+  outline: 2px solid #1f1f1e;
   box-shadow: 0 0 0 4px #ffffff;
 }
 
@@ -307,7 +325,7 @@ a {
 }
 
 .discussion[aria-current="true"] {
-  box-shadow: inset 2px 0 var(--ink);
+  background: var(--soft);
 }
 
 .discussion article {
@@ -340,7 +358,6 @@ a {
   color: var(--muted);
   font: inherit;
   text-align: start;
-  word-spacing: inherit;
   cursor: pointer;
 }
 
@@ -351,8 +368,9 @@ a {
 .quote .number {
   flex: none;
   min-width: 1.25rem;
+  border-radius: 1rem;
   background: var(--ink);
-  color: var(--bar);
+  color: var(--paper);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.25rem;
@@ -382,12 +400,11 @@ a {
 .composer textarea {
   width: 100%;
   padding: 0.5rem 0.625rem;
-  border: 1px solid var(--muted);
-  border-radius: 1px;
-  background: var(--bar);
+  border: 1px solid var(--field);
+  border-radius: var(--corner);
+  background: var(--paper);
   color: inherit;
   font: inherit;
-  word-spacing: inherit;
   resize: vertical;
 }
 
@@ -407,12 +424,11 @@ a {
 .link-field {
   width: 100%;
   padding: 0.5rem 0.625rem;
-  border: 1px solid var(--muted);
-  border-radius: 1px;
-  background: var(--bar);
+  border: 1px solid var(--field);
+  border-radius: var(--corner);
+  background: var(--paper);
   color: inherit;
   font: inherit;
-  word-spacing: normal;
 }
 
 .kind {
@@ -424,16 +440,18 @@ a {
 
 .tag {
   margin-inline-start: 0.625rem;
-  padding: 0.0625rem 0.375rem;
-  border: 1px solid var(--ink);
+  padding: 0.0625rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--pressed);
+  color: var(--ink);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .more {
   display: grid;
   place-items: center;
-  width: 1.875rem;
+  width: 2rem;
   padding: 0;
 }
 
@@ -442,21 +460,23 @@ a {
 }
 
 .menu {
-  min-width: 11rem;
+  min-width: 12rem;
   padding: 0.25rem;
-  border: 1px solid var(--ink);
-  border-radius: 1px;
-  background: var(--bar);
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--paper);
+  box-shadow: var(--lift);
   font-size: 0.875rem;
 }
 
 .menu-item {
+  border-radius: var(--corner);
   padding: 0.5rem 0.625rem;
   cursor: pointer;
 }
 
 .menu-item[data-highlighted] {
-  background: var(--hover);
+  background: var(--soft);
 }
 
 .menu-item[data-disabled] {
@@ -468,6 +488,10 @@ a {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
+}
+
+.way-out .button {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 30%);
 }
 
 .viewer iframe {
@@ -500,7 +524,7 @@ a {
     width: auto;
     max-height: 50dvh;
     border-inline-start: 0;
-    border-top: 2px solid var(--ink);
+    border-top: 1px solid var(--rule);
   }
 
   .panel[data-picking="true"] > :not(.start) {
@@ -517,6 +541,10 @@ a {
 
   .viewer .bar h1 {
     flex-basis: calc(100% - 3rem);
+  }
+
+  .viewer .status:not(:has(button, .notable)) + .button {
+    margin-inline-start: -0.75rem;
   }
 
   .viewer .status:not(:has(button, .notable)),

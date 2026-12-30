@@ -1,11 +1,12 @@
 :root {
-  --line: #dededa;
-  --quiet: #595956;
+  --ink: #1f1f1e;
+  --line: #ebebe8;
+  --quiet: #6b6a65;
   font:
     400 1rem/1.5 system-ui,
     sans-serif;
   background: #ffffff;
-  color: #111111;
+  color: var(--ink);
 }
 
 *,
@@ -39,8 +40,9 @@ header {
 
 h1 {
   font-size: clamp(2rem, 5vw, 3.25rem);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 header p {
@@ -50,9 +52,10 @@ header p {
 
 h2 {
   margin-bottom: 1.25rem;
-  padding-top: 0.75rem;
-  border-top: 2px solid #111111;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
   font-size: 1.0625rem;
+  font-weight: 600;
 }
 
 h3 {
@@ -70,6 +73,7 @@ figcaption a {
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
+  border-radius: 0.75rem;
 }
 
 .first {
@@ -101,7 +105,8 @@ figcaption a {
   width: 100%;
   height: 9rem;
   margin-bottom: 0.75rem;
-  border: 1px solid rgb(0 0 0 / 0.12);
+  border: 1px solid rgb(0 0 0 / 0.1);
+  border-radius: 0.75rem;
 }
 
 .color button {
@@ -124,7 +129,7 @@ figcaption a {
 }
 
 :focus-visible {
-  outline: 2px solid #111111;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -189,7 +194,8 @@ figcaption {
   bottom: 1.25rem;
   left: 50%;
   padding: 0.5rem 0.875rem;
-  background: #111111;
+  border-radius: 0.5rem;
+  background: var(--ink);
   color: #ffffff;
   transform: translateX(-50%);
 }

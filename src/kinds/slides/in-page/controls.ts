@@ -1,11 +1,11 @@
 const LOOK = `
 div { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px }
 button {
-  padding: 8px 14px; border: 1px solid #111; border-radius: 1px; background: #fff; color: #111;
-  font: 600 13px/1.4 system-ui, sans-serif; cursor: pointer;
+  padding: 8px 14px; border: 1px solid #ebebe8; border-radius: 8px; background: #fff; color: #1f1f1e;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 10%); font: 500 13px/1.4 system-ui, sans-serif; cursor: pointer;
 }
-button:hover { background: #f1f1ee }
-button:focus-visible { outline: 2px solid #111; outline-offset: 2px }
+button:hover { background: #f3f3f1 }
+button:focus-visible { outline: 2px solid #1f1f1e; outline-offset: 2px }
 [hidden] { display: none }
 @media print { div { display: none } }`;
 

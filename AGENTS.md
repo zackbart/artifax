@@ -67,7 +67,7 @@ none of those can decide it.
 
 ## Judgment calls
 
-- The black and white look belongs to artifax's own screens. Never add styles, scripts or a logo to someone's page.
+- artifax looks plain on purpose: the system font, white, soft grays and one dark button. It belongs to artifax's own screens. Never add styles, scripts or a logo to someone's page.
 - Anyone on the team can change any page. It still shows who created it.
 - Pins and outlines are drawn over the page by artifax, never inside it. `src/bridge` only reports where things are.
 - Agents look at comments only when a person asks. Nothing in a tool result should nudge them to.
