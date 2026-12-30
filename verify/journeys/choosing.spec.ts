@@ -1,4 +1,4 @@
-import { dragOver, openComments } from "../commenting.ts";
+import { commentOn, dragOver, openComments } from "../commenting.ts";
 import { expect, pageContent, test } from "../fixtures.ts";
 
 const nosy = `<!doctype html><html><head><script>history.replaceState(null, "", "dashboard");</script>
@@ -77,4 +77,35 @@ test("words inside a link can be selected without following or dragging it", asy
       },
     },
   ]);
+});
+
+interface Abouts {
+  readonly threads: ReadonlyArray<{ readonly about: { readonly selector: string } }>;
+}
+
+test("a comment made while the page is still loading lands on the part that was chosen", async ({ page, agent }) => {
+  await page.route("https://cdnjs.cloudflare.com/**", () => undefined);
+  const { id } = await agent.create("Slow", {
+    "index.html": `<h1 id="plan">Plan</h1><script src="https://cdnjs.cloudflare.com/slow.js"></script>`,
+  });
+  await page.goto(`/a/${id}`);
+  const heading = pageContent(page).getByRole("heading", { name: "Plan" });
+  await expect(heading).toBeVisible();
+  await openComments(page);
+  await commentOn(page, () => heading.click(), "Which plan?");
+  const { threads } = await agent.call<Abouts>("list_comments", { id });
+  expect(threads).toMatchObject([{ about: { selector: "#plan" } }]);
+});
+
+test("a file nobody can choose a part of takes a comment as a whole", async ({ page, agent }) => {
+  const { id } = await agent.create("Notes", {
+    "index.html": `<script>location.replace("notes.txt")</script>`,
+    "notes.txt": "Call the plumber",
+  });
+  await page.goto(`/a/${id}`);
+  await expect(pageContent(page).getByText("Call the plumber")).toBeVisible();
+  await openComments(page);
+  await commentOn(page, async () => undefined, "Which one?");
+  const { threads } = await agent.call<Abouts>("list_comments", { id });
+  expect(threads).toMatchObject([{ about: { selector: "body" } }]);
 });

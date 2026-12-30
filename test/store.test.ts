@@ -195,3 +195,23 @@ test("the main page is required and can't be removed", async () => {
   expect(missing._tag).toBe("InvalidSave");
   expect(removed._tag).toBe("InvalidSave");
 });
+
+test("a page stays a page and slides stay slides", async () => {
+  const by = "alice@example.com";
+  const [both, turned, kept] = await run((store) =>
+    Effect.gen(function* () {
+      const files = yield* changes(store, { "index.html": "x", "deck.json": "{}" });
+      const deck = yield* store.create({ title: "Deck", files: yield* changes(store, { "deck.json": "{}" }), by });
+      const page = yield* changes(store, { "index.html": "x" });
+      const again = yield* changes(store, { "deck.json": '{"slides":[]}' });
+      return [
+        yield* Effect.flip(store.create({ title: "Both", files, by })),
+        yield* Effect.flip(store.save({ id: deck.id, basedOn: 1, files: page, remove: [], by })),
+        yield* store.save({ id: deck.id, basedOn: 1, files: again, remove: [], by }),
+      ] as const;
+    }),
+  );
+  expect(both.message).toContain("not both");
+  expect(turned.message).toContain("Make a new artifact");
+  expect(kept.save).toBe(2);
+});

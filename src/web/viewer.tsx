@@ -9,7 +9,9 @@ import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
 import { addressOf, useComments } from "./use-comments.ts";
+import { usePresenting } from "./use-presenting.ts";
 
+const DECK_PATH = "deck.json";
 const CHECK_EVERY_MS = 4_000;
 
 export function Viewer({ id }: { readonly id: string }) {
@@ -23,19 +25,32 @@ export function Viewer({ id }: { readonly id: string }) {
   const [address, setAddress] = useState<string>();
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
 
-  const comments = useComments(id, shown, frame, (wanted) => {
-    if (frame.current !== null) frame.current.src = wanted;
-  });
+  const show = usePresenting(stage, frame);
+  const comments = useComments(
+    id,
+    shown,
+    frame,
+    (wanted) => {
+      if (frame.current !== null) frame.current.src = wanted;
+    },
+    show.stop,
+  );
   const { picking, page } = comments;
-  const isCommenting = picking || comments.draft !== undefined;
+  const isDeck = shown?.files.some(({ path }) => path === DECK_PATH) ?? false;
+  const isBusy = (inUse && !isDeck) || show.presenting || picking || comments.draft !== undefined;
 
-  const show = (artifact: OpenArtifact) => {
+  const open = (artifact: OpenArtifact) => {
     const isStillSaved = artifact.files.some(({ path }) => path === page.path);
     setShown(artifact);
-    setAddress(page.path !== undefined && isStillSaved ? addressOf(artifact, page.path) : artifact.contentUrl);
+    setAddress(
+      page.path !== undefined && isStillSaved
+        ? addressOf(artifact, page.path)
+        : artifact.contentUrl + page.slide.current,
+    );
   };
-  if (latest.data !== undefined && latest.data.save !== shown?.save && !inUse && !isCommenting) show(latest.data);
+  if (latest.data !== undefined && latest.data.save !== shown?.save && !isBusy) open(latest.data);
 
   useEffect(() => {
     const noticeFocus = () => {
@@ -65,6 +80,16 @@ export function Viewer({ id }: { readonly id: string }) {
             latest.data !== undefined && !gone && <History artifact={latest.data} />
           )}
         </output>
+        {isDeck && !gone && (
+          <div className="deck-actions">
+            <Button look="quiet" disabled={page.path === undefined} onClick={show.print}>
+              PDF
+            </Button>
+            <Button look="quiet" disabled={page.path === undefined} onClick={() => void show.start()}>
+              Present
+            </Button>
+          </div>
+        )}
         {shown !== undefined && !gone && (
           <Button look="quiet" expanded={comments.isOpen} onClick={comments.toggle}>
             Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
@@ -78,7 +103,7 @@ export function Viewer({ id }: { readonly id: string }) {
         </div>
       ) : shown !== undefined ? (
         <div className="stage">
-          <div className="page">
+          <div ref={stage} className="page" data-presenting={show.presenting}>
             <iframe
               key={shown.save}
               ref={frame}
@@ -87,7 +112,12 @@ export function Viewer({ id }: { readonly id: string }) {
               sandbox={FRAME_SANDBOX}
               onLoad={page.loaded}
             />
-            {comments.isOpen && (
+            {show.needsAWayOut && (
+              <div className="way-out">
+                <Button onClick={show.stop}>Done</Button>
+              </div>
+            )}
+            {comments.isOpen && !show.presenting && (
               <Pins
                 page={comments.page}
                 threads={comments.unresolved}

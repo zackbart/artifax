@@ -55,12 +55,20 @@ const aroundElement = (letters: Letters, element: Element): Around => {
   return aroundOf(letters, spanOf(letters, range));
 };
 
+const FILE_MARK = "data-artifax-file";
+
+export const partsOf = () =>
+  [...document.querySelectorAll(`main > [${FILE_MARK}]`)].map((part) => part.getAttribute(FILE_MARK) ?? "");
+
+const fileOf = (page: string, element: Element) =>
+  element.closest(`main > [${FILE_MARK}]`)?.getAttribute(FILE_MARK) ?? page;
+
 export const describePart = (page: string, element: Element): Anchor =>
   WHOLE_PAGE.includes(element.localName)
     ? { kind: "part", page, selector: "body", tag: "body", text: "", around: { before: "", after: "" } }
     : {
         kind: "part",
-        page,
+        page: fileOf(page, element),
         selector: selectorFor(element),
         tag: element.localName,
         text: wordsOf(element),
@@ -76,7 +84,7 @@ export const describeWords = (page: string, range: Range): Anchor | undefined =>
   const letters = lettersIn(document.body);
   return {
     kind: "words",
-    page,
+    page: fileOf(page, element),
     selector: selectorFor(element),
     tag: element.localName,
     text,

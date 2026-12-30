@@ -21,5 +21,5 @@
     "skipLibCheck": true
   },
   "include": ["src", "test", "dev"],
-  "exclude": ["src/web", "src/bridge"]
+  "exclude": ["src/web", "src/bridge", "src/stage"]
 }

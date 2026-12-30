@@ -4,7 +4,6 @@ import {
   type ArtifactFile,
   ArtifactNotFound,
   type ArtifactWithFiles,
-  ENTRY_PATH,
   FileNotFound,
   FilePath,
   InvalidSave,
@@ -16,7 +15,9 @@ import {
   UploadExpired,
 } from "./model.ts";
 import { attempt } from "./attempt.ts";
+import { DECK_PATH, ENTRY_PATH } from "./entry.ts";
 
+const MAIN_FILES = [ENTRY_PATH, DECK_PATH];
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 
 export type FileBucket = Pick<R2Bucket, "get" | "put">;
@@ -63,6 +64,7 @@ export class ArtifactStore extends Context.Service<
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
     list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
+    texts(id: string, paths: ReadonlyArray<string>): Effect.Effect<ReadonlyMap<string, string>, StorageFailure>;
     remove(id: string): Effect.Effect<void, ArtifactNotFound | StorageFailure>;
   }
 >()("artifax/artifacts/ArtifactStore") {
@@ -111,8 +113,9 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (repeated !== undefined) {
       return yield* new InvalidSave({ message: `${repeated} is listed twice` });
     }
-    if (remove.includes(ENTRY_PATH)) {
-      return yield* new InvalidSave({ message: `${ENTRY_PATH} is the main page and can't be removed` });
+    const main = remove.find((path) => MAIN_FILES.includes(path));
+    if (main !== undefined) {
+      return yield* new InvalidSave({ message: `${main} is the main file and can't be removed` });
     }
   });
 
@@ -171,8 +174,10 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const create = Effect.fn("ArtifactStore.create")(function* (input: CreateInput) {
     const title = yield* checked(Title, input.title);
     yield* checkChanges(input.files, []);
-    if (!input.files.some((file) => file.path === ENTRY_PATH)) {
-      return yield* new InvalidSave({ message: `Include ${ENTRY_PATH}, the main page` });
+    if (input.files.filter((file) => MAIN_FILES.includes(file.path)).length !== 1) {
+      return yield* new InvalidSave({
+        message: `Include ${ENTRY_PATH} for a page or ${DECK_PATH} for slides, not both`,
+      });
     }
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
@@ -214,9 +219,26 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     });
   });
 
+  const keepMainFile = Effect.fnUntraced(function* ({ id, files }: SaveInput) {
+    const sent = files.map(({ path }) => path).filter((path) => MAIN_FILES.includes(path));
+    if (sent.length === 0) return;
+    const main = yield* attempt(() =>
+      db
+        .prepare("SELECT path FROM files WHERE artifact_id = ? AND path IN (?, ?)")
+        .bind(id, ENTRY_PATH, DECK_PATH)
+        .first<string>("path"),
+    );
+    const other = sent.find((path) => main !== null && path !== main);
+    if (other === undefined) return;
+    return yield* new InvalidSave({
+      message: `Nothing was saved. This artifact's main file is ${main}, so ${other} would never be seen. Make a new artifact to switch between a page and slides.`,
+    });
+  });
+
   const save = Effect.fn("ArtifactStore.save")(function* (input: SaveInput) {
     const title = input.title === undefined ? null : yield* checked(Title, input.title);
     yield* checkChanges(input.files, input.remove);
+    yield* keepMainFile(input);
     if (title === null && input.files.length + input.remove.length === 0) {
       return yield* new InvalidSave({ message: "Nothing to save" });
     }
@@ -281,6 +303,24 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return { path, save: file.save, object };
   });
 
+  const texts = Effect.fn("ArtifactStore.texts")(function* (id: string, paths: ReadonlyArray<string>) {
+    const files = yield* attempt(() =>
+      db
+        .prepare(
+          `SELECT path, blob_key AS key FROM files
+           WHERE artifact_id = ? AND blob_key IS NOT NULL AND path IN (SELECT value FROM json_each(?))`,
+        )
+        .bind(id, JSON.stringify(paths))
+        .all<{ path: string; key: string }>(),
+    );
+    const found = yield* Effect.forEach(
+      files.results,
+      ({ path, key }) => attempt(async () => [path, (await (await bucket.get(key))?.text()) ?? ""] as const),
+      { concurrency: 6 },
+    );
+    return new Map(found);
+  });
+
   const remove = Effect.fn("ArtifactStore.remove")(function* (id: string) {
     const now = yield* Clock.currentTimeMillis;
     const results = yield* attempt(() =>
@@ -295,5 +335,5 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  return ArtifactStore.of({ upload, create, save, get, list, open, remove });
+  return ArtifactStore.of({ upload, create, save, get, list, open, texts, remove });
 };

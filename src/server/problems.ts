@@ -1,4 +1,4 @@
-import { ENTRY_PATH } from "../artifacts/model.ts";
+import { ENTRY_PATH } from "../artifacts/entry.ts";
 import { mayLoad, type OUTSIDE } from "./outside.ts";
 
 type Use = "link" | keyof typeof OUTSIDE;
@@ -17,9 +17,9 @@ const USES: ReadonlyArray<readonly [selector: string, attribute: string, use: Us
 
 const FOLDER = "https://page.invalid/a/b/";
 
-const problemWith = (page: string, address: string, use: Use, saved: ReadonlySet<string>) => {
-  if (!URL.canParse(address, FOLDER + page)) return `${page} uses ${address}, which isn't a working address.`;
-  const url = new URL(address, FOLDER + page);
+const problemWith = (page: string, address: string, use: Use, saved: ReadonlySet<string>, openedAt: string) => {
+  if (!URL.canParse(address, FOLDER + openedAt)) return `${page} uses ${address}, which isn't a working address.`;
+  const url = new URL(address, FOLDER + openedAt);
   if (!/^https?:$/.test(url.protocol)) return undefined;
   if (url.origin !== new URL(FOLDER).origin) {
     if (use === "link" || mayLoad(use, url.href)) return undefined;
@@ -32,14 +32,14 @@ const problemWith = (page: string, address: string, use: Use, saved: ReadonlySet
   return saved.has(path) ? undefined : `${page} uses ${path}, which isn't saved in this artifact.`;
 };
 
-export const problemsIn = async (page: string, html: Response, saved: ReadonlySet<string>) => {
+export const problemsIn = async (page: string, html: Response, saved: ReadonlySet<string>, openedAt = page) => {
   const problems = new Set<string>();
   const rewriter = USES.reduce(
     (scan, [selector, attribute, use]) =>
       scan.on(selector, {
         element: (element) => {
           const address = (element.getAttribute(attribute) ?? "").replaceAll("&amp;", "&").trim();
-          const problem = address === "" ? undefined : problemWith(page, address, use, saved);
+          const problem = address === "" ? undefined : problemWith(page, address, use, saved, openedAt);
           if (problem !== undefined) problems.add(problem);
         },
       }),

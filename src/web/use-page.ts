@@ -5,29 +5,45 @@ import { readFromPage } from "./from-page.ts";
 
 const ANSWERS_WITHIN_MS = 1_000;
 
+interface Opened {
+  readonly path: string | undefined;
+  readonly parts: ReadonlyArray<string>;
+  readonly silent: boolean;
+  readonly times: number;
+}
+
 interface PageOptions {
   readonly watched: ReadonlyArray<Watched>;
   readonly picking: boolean;
   readonly onPicked: (anchor: Anchor) => void;
   readonly onCancelled: () => void;
+  readonly onLeave: () => void;
 }
 
 export interface LivePage {
   readonly path: string | undefined;
+  readonly silent: boolean;
+  readonly holds: (path: string) => boolean;
+  readonly slide: RefObject<string>;
   readonly places: ReadonlyMap<string, Place> | undefined;
   readonly hovered: Rect | null;
   readonly reveal: (id: string) => void;
   readonly loaded: () => void;
 }
 
-export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: PageOptions): LivePage => {
+type Frame = RefObject<HTMLIFrameElement | null>;
+
+export const tellPage = (frame: Frame, message: ToPage) => frame.current?.contentWindow?.postMessage(message, "*");
+
+export const usePage = (frame: Frame, options: PageOptions): LivePage => {
   const { watched, picking } = options;
-  const [opened, setOpened] = useState({ path: undefined as string | undefined, times: 0 });
+  const [opened, setOpened] = useState<Opened>({ path: undefined, parts: [], silent: false, times: 0 });
+  const slide = useRef("");
   const [places, setPlaces] = useState<ReadonlyMap<string, Place>>();
   const [hovered, setHovered] = useState<Rect | null>(null);
   const isThere = useRef(false);
 
-  const tell = useCallback((message: ToPage) => frame.current?.contentWindow?.postMessage(message, "*"), [frame]);
+  const tell = useCallback((message: ToPage) => tellPage(frame, message), [frame]);
 
   const hear = useEffectEvent((event: MessageEvent<unknown>) => {
     if (event.source === null || event.source !== frame.current?.contentWindow) return;
@@ -35,9 +51,11 @@ export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: Pag
     if (message !== undefined) isThere.current = true;
     if (message?.artifax === "ready") {
       setPlaces(undefined);
-      setOpened(({ times }) => ({ path: message.page, times: times + 1 }));
+      setOpened(({ times }) => ({ path: message.page, parts: message.parts, silent: false, times: times + 1 }));
     }
     if (message?.artifax === "places") setPlaces(new Map(message.places.map((place) => [place.id, place])));
+    if (message?.artifax === "at") slide.current = `#${message.slide}`;
+    if (message?.artifax === "leave") options.onLeave();
     if (message?.artifax === "hover") setHovered(message.rect);
     if (message?.artifax === "picked" && picking) options.onPicked(message.anchor);
     if (message?.artifax === "cancelled" && picking) options.onCancelled();
@@ -60,9 +78,20 @@ export const usePage = (frame: RefObject<HTMLIFrameElement | null>, options: Pag
     window.setTimeout(() => {
       if (isThere.current) return;
       setPlaces(undefined);
-      setOpened(({ times }) => ({ path: undefined, times }));
+      setOpened(({ times }) => ({ path: undefined, parts: [], silent: true, times }));
     }, ANSWERS_WITHIN_MS);
   }, [tell]);
 
-  return { path: opened.path, places, hovered: picking ? hovered : null, reveal, loaded };
+  const holds = useCallback((path: string) => path === opened.path || opened.parts.includes(path), [opened]);
+
+  return {
+    path: opened.path,
+    silent: opened.silent,
+    holds,
+    slide,
+    places,
+    hovered: picking ? hovered : null,
+    reveal,
+    loaded,
+  };
 };

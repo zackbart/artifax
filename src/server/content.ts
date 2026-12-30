@@ -1,8 +1,10 @@
 import { Clock, Context, Effect, Layer } from "effect";
-import { ENTRY_PATH, MAX_FILE_BYTES } from "../artifacts/model.ts";
+import { ENTRY_PATH } from "../artifacts/entry.ts";
+import { FileNotFound, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
+import { deckFiles, deckPage, isDeck } from "./deck.ts";
 import { OUTSIDE } from "./outside.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
@@ -140,6 +142,13 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     return Response.json({ upload }, { headers: { "cache-control": "no-store" } });
   });
 
+  const openDeck = Effect.fnUntraced(function* (artifactId: string) {
+    const deck = yield* store.get(artifactId);
+    if (!isDeck(deck)) return yield* new FileNotFound({ id: artifactId, path: ENTRY_PATH });
+    const texts = yield* store.texts(artifactId, deckFiles(deck));
+    return { etag: `"deck-${deck.save}"`, body: deckPage(deck, texts) as BodyInit };
+  });
+
   const respond = Effect.fn("Content.respond")(function* (request: Request) {
     const [, artifactId = "", proof = "", ...segments] = new URL(request.url).pathname.split("/");
     if (!(yield* isGranted(artifactId, proof))) return plain(403, "This link has expired. Get a new one.");
@@ -152,26 +161,34 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }).pipe(Effect.option);
     if (path._tag === "None") return plain(400, "The address is malformed");
 
-    return yield* store.open(artifactId, path.value).pipe(
-      Effect.map(({ object }) => {
+    const file = store
+      .open(artifactId, path.value)
+      .pipe(Effect.map(({ object }) => ({ etag: object.httpEtag, body: object.body as BodyInit })));
+    const found =
+      path.value === ENTRY_PATH ? file.pipe(Effect.catchTag("FileNotFound", () => openDeck(artifactId))) : file;
+    return yield* found.pipe(
+      Effect.map(({ etag, body }) => {
         const type = typeOf(path.value);
         const headers = new Headers({
           "access-control-allow-origin": "*",
           "cache-control": "private, no-cache",
           "content-security-policy": policy(options.appOrigin),
           "content-type": type,
-          "etag": object.httpEtag,
+          etag,
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
         });
-        if (request.headers.get("if-none-match") === object.httpEtag) {
+        if (request.headers.get("if-none-match") === etag) {
           return new Response(null, { status: 304, headers });
         }
         if (request.method === "HEAD") return new Response(null, { headers });
-        const file = new Response(object.body, { headers });
+        const file = new Response(body, { headers });
         return type === HTML ? withBridge(file) : file;
       }),
-      Effect.catchTag("FileNotFound", ({ message }) => Effect.succeed(plain(404, message))),
+      Effect.catchTags({
+        ArtifactNotFound: ({ message }) => Effect.succeed(plain(404, message)),
+        FileNotFound: ({ message }) => Effect.succeed(plain(404, message)),
+      }),
       Effect.orDie,
     );
   });

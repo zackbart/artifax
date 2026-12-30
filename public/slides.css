@@ -1,0 +1,91 @@
+@layer artifax {
+  @page {
+    size: 1920px 1080px;
+    margin: 0;
+  }
+
+  html {
+    background: #e7e7e4;
+  }
+
+  body {
+    margin: 0;
+  }
+
+  main {
+    display: grid;
+    justify-items: start;
+    gap: 24px;
+    padding: 24px;
+    overflow: hidden;
+  }
+
+  .slide {
+    box-sizing: border-box !important;
+    position: relative;
+    width: 1920px !important;
+    height: 1080px !important;
+    margin: 0 !important;
+    margin-right: calc(-1920px * (1 - var(--artifax-scale, 1))) !important;
+    margin-bottom: calc(-1080px * (1 - var(--artifax-scale, 1))) !important;
+    overflow: hidden !important;
+    transform: scale(var(--artifax-scale, 1)) !important;
+    transform-origin: 0 0 !important;
+    background: #ffffff;
+    color: #111111;
+    font:
+      40px/1.35 system-ui,
+      sans-serif;
+  }
+
+  .artifax-empty {
+    margin: 3rem;
+    font:
+      1.125rem/1.5 system-ui,
+      sans-serif;
+  }
+
+  [data-artifax-presenting] {
+    background: #000000 !important;
+    overflow: hidden !important;
+  }
+
+  [data-artifax-presenting] main {
+    display: block;
+    padding: 0;
+  }
+
+  [data-artifax-presenting] .slide {
+    position: fixed !important;
+    top: calc((100vh - 1080px * var(--artifax-scale)) / 2) !important;
+    left: calc((100vw - 1920px * var(--artifax-scale)) / 2) !important;
+  }
+
+  [data-artifax-presenting] .slide:not([data-artifax-current]) {
+    display: none !important;
+  }
+
+  @media print {
+    html {
+      background: none;
+      print-color-adjust: exact;
+    }
+
+    main {
+      display: block;
+      padding: 0;
+      overflow: visible;
+    }
+
+    .slide {
+      margin: 0 !important;
+      transform: none !important;
+      break-after: page;
+      break-inside: avoid;
+    }
+
+    .slide:last-child {
+      break-after: auto;
+    }
+  }
+}

@@ -23,10 +23,14 @@ export type ToPage =
   | { readonly artifax: "watch"; readonly watched: ReadonlyArray<Watched> }
   | { readonly artifax: "pick"; readonly on: boolean }
   | { readonly artifax: "hello" }
+  | { readonly artifax: "present"; readonly on: boolean }
+  | { readonly artifax: "print" }
   | { readonly artifax: "reveal"; readonly id: string };
 
 export type FromPage =
-  | { readonly artifax: "ready"; readonly page: string }
+  | { readonly artifax: "ready"; readonly page: string; readonly parts: ReadonlyArray<string> }
+  | { readonly artifax: "at"; readonly slide: string }
+  | { readonly artifax: "leave" }
   | { readonly artifax: "here" }
   | { readonly artifax: "places"; readonly places: ReadonlyArray<Place> }
   | { readonly artifax: "hover"; readonly rect: Rect | null }

@@ -1,10 +1,10 @@
 # artifax
 
-A private home for the pages your AI agents make.
+A private home for the pages and slides your AI agents make.
 
-Agents are good at making a plan, a report or a working prototype as a web page. Then the page ends up lost in a chat or a
-folder. With artifax, an agent saves the page once and your team opens it at a link that never changes. When the agent
-improves the page, the link shows the new one.
+Agents are good at making a plan, a report, a working prototype or a slide deck. Then it ends up lost in a chat or a
+folder. With artifax, an agent saves it once and your team opens it at a link that never changes. When the agent improves
+it, the link shows the new one.
 
 You run it on your own Cloudflare account, behind your own sign-in. Everyone on the team can open every page, and nobody
 outside can.
@@ -18,6 +18,8 @@ This is early, and it only runs on your own computer so far.
 - [x] See everything your team has, newest first
 - [x] Let agents make, read, change and delete pages
 - [x] Comment on any part of a page, and ask an agent to handle the comments
+- [x] Make slides, present them full screen and save them as a PDF
+- [ ] Share a page or slides with someone outside the team
 - [ ] Put it online with your team's sign-in
 
 ## Try it
@@ -44,7 +46,7 @@ audience, and add this connector:
 remoteMcp("artifax", {
   url: "https://artifax.internal/agent/mcp",
   title: "artifax",
-  description: "Web pages the team's agents make, each at a permanent link",
+  description: "Where the team keeps web pages and slide decks its agents make, each at a permanent link",
   fetch: (input, init) => env.ARTIFAX.fetch(input, init),
   auth: {
     type: "caller",

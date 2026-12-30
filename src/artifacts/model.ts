@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 
-export const ENTRY_PATH = "index.html";
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES_PER_SAVE = 200;
 

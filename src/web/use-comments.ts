@@ -5,10 +5,11 @@ import { isGone, listThreads, type OpenArtifact, reply, setResolved, startThread
 import { usePage } from "./use-page.ts";
 
 const CHECK_EVERY_MS = 4_000;
+const ENTRY_PATH = "index.html";
 const DRAFT = "draft";
 const WHOLE_PAGE: Anchor = {
   kind: "part",
-  page: "index.html",
+  page: ENTRY_PATH,
   selector: "body",
   tag: "body",
   text: "",
@@ -24,6 +25,7 @@ export const useComments = (
   shown: OpenArtifact | undefined,
   frame: RefObject<HTMLIFrameElement | null>,
   goTo: (address: string) => void,
+  onLeave: () => void,
 ) => {
   const client = useQueryClient();
   const queryKey = ["threads", id];
@@ -62,8 +64,9 @@ export const useComments = (
     setDraft(anchor);
   };
 
-  const page = usePage(frame, { watched, picking, onPicked: write, onCancelled: () => setPicking(false) });
+  const page = usePage(frame, { watched, picking, onPicked: write, onCancelled: () => setPicking(false), onLeave });
   const { places, reveal } = page;
+  if (picking && page.silent) write(WHOLE_PAGE);
 
   useEffect(() => {
     const wanted = toReveal.current;
@@ -81,14 +84,14 @@ export const useComments = (
     return () => window.removeEventListener("keydown", cancel);
   }, [picking]);
 
-  const isSaved = (path: string) => shown?.files.some((file) => file.path === path) ?? false;
+  const isSaved = (path: string) => path === ENTRY_PATH || (shown?.files.some((file) => file.path === path) ?? false);
 
   const select = (thread: Thread) => {
     setPicking(false);
     setDraft(undefined);
     setSelected(thread.id);
     const { page: path } = thread.anchor;
-    if (path === page.path) return reveal(thread.id);
+    if (page.holds(path)) return reveal(thread.id);
     if (shown === undefined || !isSaved(path)) return;
     toReveal.current = thread.id;
     goTo(addressOf(shown, path));
@@ -97,7 +100,7 @@ export const useComments = (
   const noteFor = ({ id: thread, anchor, resolvedAt }: Thread) => {
     if (resolvedAt !== null) return hasUnsent(thread) ? "Resolved. Replying opens it again." : undefined;
     if (!isSaved(anchor.page)) return `On ${anchor.page}, which was removed`;
-    if (page.path !== anchor.page) return page.path === undefined ? undefined : `On ${anchor.page}`;
+    if (!page.holds(anchor.page)) return page.path === undefined ? undefined : `On ${anchor.page}`;
     if (places === undefined) return undefined;
     const place = places.get(thread);
     if (place === undefined) return "This part is gone from the page";
@@ -134,7 +137,6 @@ export const useComments = (
       setSelected(undefined);
     },
     startPicking: () => {
-      if (page.path === undefined) return write(WHOLE_PAGE);
       setDraft(undefined);
       setPicking(true);
     },

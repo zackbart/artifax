@@ -95,7 +95,7 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/bridge/**"],
+      files: ["src/bridge/**", "src/stage/**"],
       rules: {
         "no-restricted-properties": "off",
         "no-restricted-imports": boundary({

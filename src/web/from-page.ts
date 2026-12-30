@@ -22,6 +22,9 @@ const isPlace = (value: unknown): value is Place =>
   typeof value["hidden"] === "boolean" &&
   isRectOrNull(value["rect"]);
 
+const isPaths = (value: unknown): value is ReadonlyArray<string> =>
+  Array.isArray(value) && value.length <= MOST_PLACES && value.every((path) => isText(path, 255));
+
 const isAround = (value: unknown) => isFields(value) && isText(value["before"], 32) && isText(value["after"], 32);
 
 const isAnchor = (value: unknown): value is Anchor =>
@@ -35,11 +38,12 @@ const isAnchor = (value: unknown): value is Anchor =>
 
 export const readFromPage = (data: unknown): FromPage | undefined => {
   if (!isFields(data)) return undefined;
-  const { artifax, page, places, rect, anchor } = data;
-  if (artifax === "ready" && isText(page, 255)) return { artifax, page };
+  const { artifax, page, parts, slide, places, rect, anchor } = data;
+  if (artifax === "ready" && isText(page, 255) && isPaths(parts)) return { artifax, page, parts };
+  if (artifax === "at" && isText(slide, 64)) return { artifax, slide };
   if (artifax === "hover" && isRectOrNull(rect)) return { artifax, rect };
   if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor };
-  if (artifax === "cancelled" || artifax === "here") return { artifax };
+  if (artifax === "cancelled" || artifax === "here" || artifax === "leave") return { artifax };
   if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {
     return { artifax, places };
   }

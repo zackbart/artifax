@@ -4,27 +4,30 @@ import { Viewer } from "../api.ts";
 import {
   type Artifact,
   ArtifactNotFound,
-  ENTRY_PATH,
   FileNotFound,
   InvalidSave,
   MAX_FILE_BYTES,
   SaveConflict,
   UploadExpired,
 } from "../artifacts/model.ts";
+import { DECK_PATH, ENTRY_PATH } from "../artifacts/entry.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { agentName, writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
+import { deckFiles, isDeck, problemsInDeck } from "./deck.ts";
 import { problemsIn } from "./problems.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
-const INSTRUCTIONS = `artifax keeps web pages for a team. An artifact is a folder of files with ${ENTRY_PATH} as its main page, at a link that never changes. Everyone on the team can open and change every artifact; nobody outside can.
+const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file is ${ENTRY_PATH} for a page, or ${DECK_PATH} for slides. Everyone on the team can open and change every artifact; nobody outside can.
 
 After creating or updating one, fix anything listed in problems, then give the person its link.`;
 
-const FILES = `Each file is a relative path with either its text or an upload from create_upload_link. ${ENTRY_PATH} is the main page. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
+const FILES = `Each file is a relative path with either its text or an upload from create_upload_link. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
+
+const SLIDES = `For slides, save ${DECK_PATH} instead of ${ENTRY_PATH}: {"slides":["cover","plan"]}, in order. Each name is a file, slides/cover.html, with only the HTML that goes on that slide. An optional deck.css styles all of them; #cover styles one, and .slide is the slide itself. artifax shows, presents and prints them, so don't build any of that. A slide is 1920 by 1080 pixels and cuts off what doesn't fit: keep text at 32px or more and leave room at the edges, because artifax can't tell you when something is cut off. Write addresses in a slide from the top folder, such as assets/logo.png.`;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
 const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
@@ -84,7 +87,7 @@ const ReadArtifact = Tool.make("read_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const CreateArtifact = Tool.make("create_artifact", {
-  description: `Save a new web page and get its permanent link. To change an existing one, use update_artifact so its link stays the same. ${FILES}`,
+  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. ${ENTRY_PATH} is a page's main file. ${FILES} ${SLIDES}`,
   parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
   success: Saved,
   failure: Schema.Union([InvalidSave, UploadExpired]),
@@ -94,7 +97,7 @@ const CreateArtifact = Tool.make("create_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const UpdateArtifact = Tool.make("update_artifact", {
-  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. ${FILES}`,
+  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. To move, add or drop slides, change ${DECK_PATH}. ${FILES}`,
   parameters: Schema.Struct({
     id: Id,
     basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
@@ -234,7 +237,12 @@ const handlers = (appOrigin: string) =>
 
       const saved = Effect.fnUntraced(
         function* (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) {
-          const { files } = yield* store.get(artifact.id);
+          const current = yield* store.get(artifact.id);
+          if (isDeck(current)) {
+            const texts = yield* store.texts(artifact.id, deckFiles(current));
+            return yield* Effect.promise(() => problemsInDeck(current, texts));
+          }
+          const { files } = current;
           const paths = new Set(files.map((file) => file.path));
           const pages = new Set([ENTRY_PATH, ...changed.map((file) => file.path).filter(isPage)]);
           const problems = yield* Effect.forEach(

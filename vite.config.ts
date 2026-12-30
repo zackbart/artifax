@@ -1,18 +1,18 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const BRIDGE = "bridge";
+const IN_PAGES: Record<string, string> = { bridge: "bridge.js", stage: "slides.js" };
 
 export default defineConfig({
   plugins: [react()],
   build: {
     outDir: "dist/web",
     rolldownOptions: {
-      input: { app: "index.html", [BRIDGE]: "src/bridge/main.ts" },
+      input: { app: "index.html", bridge: "src/bridge/main.ts", stage: "src/stage/main.ts" },
       output: {
-        entryFileNames: ({ name }) => (name === BRIDGE ? "bridge.js" : "assets/[name]-[hash].js"),
-        banner: ({ name }) => (name === BRIDGE ? "(() => {" : ""),
-        footer: ({ name }) => (name === BRIDGE ? "})();" : ""),
+        entryFileNames: ({ name }) => IN_PAGES[name] ?? "assets/[name]-[hash].js",
+        banner: ({ name }) => (name in IN_PAGES ? "(() => {" : ""),
+        footer: ({ name }) => (name in IN_PAGES ? "})();" : ""),
       },
     },
   },

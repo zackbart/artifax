@@ -9,15 +9,25 @@ interface ButtonProps {
   readonly pressed?: boolean;
   readonly expanded?: boolean;
   readonly takesFocus?: boolean;
+  readonly disabled?: boolean;
 }
 
-export function Button({ onClick, children, look = "solid", pressed, expanded, takesFocus = false }: ButtonProps) {
+export function Button({
+  onClick,
+  children,
+  look = "solid",
+  pressed,
+  expanded,
+  takesFocus = false,
+  disabled = false,
+}: ButtonProps) {
   return (
     <BaseButton
       ref={takesFocus ? takeFocus : undefined}
       className={`button ${look}`}
       aria-pressed={pressed}
       aria-expanded={expanded}
+      disabled={disabled}
       onClick={onClick}
     >
       {children}

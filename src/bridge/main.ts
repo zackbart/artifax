@@ -1,4 +1,4 @@
-import { type Found, readPage, stillThere } from "./anchor.ts";
+import { type Found, partsOf, readPage, stillThere } from "./anchor.ts";
 import type { FromPage, ToPage, Watched } from "./messages.ts";
 import { startPicking } from "./picking.ts";
 import { bringIntoView, isHidden, visiblePart } from "./visible.ts";
@@ -67,7 +67,8 @@ const reportSoon = () => {
 };
 
 const watch = (all: ReadonlyArray<Watched>) => {
-  watched = all.filter(({ anchor }) => anchor.page === page);
+  const here = new Set([page, ...partsOf()]);
+  watched = all.filter(({ anchor }) => here.has(anchor.page));
   const ids = new Set(watched.map(({ id }) => id));
   for (const id of found.keys()) if (!ids.has(id)) found.delete(id);
   lastPlaces = "";
@@ -98,5 +99,5 @@ document.addEventListener("DOMContentLoaded", () => {
     characterData: true,
     attributes: true,
   });
-  send({ artifax: "ready", page });
+  send({ artifax: "ready", page, parts: partsOf() });
 });
