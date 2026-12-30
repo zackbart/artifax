@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Artifact } from "../artifacts/model.ts";
 import { getMe, listArtifacts } from "./api.ts";
+import { KIND_LABELS } from "./kinds.ts";
 import { personName } from "./person.ts";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
@@ -87,6 +88,7 @@ function Rows({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact
           <a href={`/a/${artifact.id}`}>
             <span className="title">
               {artifact.title}
+              {KIND_LABELS[artifact.main] !== undefined && <span className="kind">{KIND_LABELS[artifact.main]}</span>}
               {artifact.publicKey !== null && <span className="tag">Public</span>}
             </span>
             <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>

@@ -42,3 +42,31 @@ p { font-size: 52px }
     "<h2>Three weeks of work</h2><ol><li>Call last year's customers</li><li>Book two crews</li><li>Send photos after each visit</li></ol>",
   "slides/price.html": "<h2>$180 a visit</h2><p>Two visits, a full report and photos.</p>",
 };
+
+const logo = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64"><path d="M4 12h56v12a28 28 0 0 1-56 0z" fill="${color}"/><text x="76" y="43" font-family="Georgia" font-size="34" fill="${color}">Eavesdrop</text></svg>`;
+
+export const eavesdrop = {
+  "brand.json": JSON.stringify({
+    about: "Gutter cleaning for old houses. Careful, on time and easy to book.",
+    colors: [
+      { name: "Forest", value: "#1d3b2e", use: "Backgrounds and headings" },
+      { name: "Paper", value: "#f7f4ec", use: "Page backgrounds" },
+      { name: "Copper", value: "#b5622d", use: "Buttons, one per screen" },
+      { name: "Ink", value: "rgb(29 43 36)", use: "Text" },
+    ],
+    fonts: [
+      { name: "Fraunces", use: "Headings", weights: [400, 700] },
+      { name: "Eave Sans", use: "Everything else", files: [{ file: "fonts/eave.woff2", weight: 400 }] },
+    ],
+    logos: [
+      { name: "On dark", file: "logos/light.svg", on: "Forest", use: "Headers and trucks" },
+      { name: "On light", file: "logos/dark.svg", on: "Paper", use: "Letters and invoices" },
+    ],
+    voice: ["Say what it costs before anything else.", "Talk like a neighbor, not a salesperson."],
+    rules: ["Copper is for one button at a time.", "Never put the logo on a photo."],
+  }),
+  "fonts/eave.woff2": "not really a font",
+  "logos/light.svg": logo("#f7f4ec"),
+  "logos/dark.svg": logo("#1d3b2e"),
+};

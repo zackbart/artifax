@@ -1,11 +1,12 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import { type Artifact, FileNotFound, MAX_FILE_BYTES } from "../artifacts/model.ts";
+import { type Artifact, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
-import { KINDS, mayBeMade } from "../kinds/index.ts";
+import { KINDS } from "../kinds/index.ts";
 import { OUTSIDE } from "../outside.ts";
+import { openFile } from "./open-file.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
 const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
@@ -147,13 +148,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     return Response.json({ upload }, { headers: { "cache-control": "no-store" } });
   });
 
-  const openMade = Effect.fnUntraced(function* (artifactId: string, path: string) {
-    const artifact = yield* store.get(artifactId);
-    const kind = KINDS[artifact.main];
-    if (!kind.makes.includes(path)) return yield* new FileNotFound({ id: artifactId, path });
-    const texts = yield* store.texts(artifactId, kind.sources(artifact.files.map((file) => file.path)));
-    return { etag: `"made-${artifact.save}"`, body: kind.make({ artifact, texts }, path) as BodyInit };
-  });
+  const open = openFile(store);
 
   const isHidden = Effect.fnUntraced(
     function* (artifactId: string, path: string) {
@@ -197,13 +192,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
       return plain(404, "This isn't shared on its own. Open the link you were given.");
     }
 
-    const file = store
-      .open(artifactId, path.value)
-      .pipe(Effect.map(({ object }) => ({ etag: object.httpEtag, body: object.body as BodyInit })));
-    const found = mayBeMade(path.value)
-      ? file.pipe(Effect.catchTag("FileNotFound", () => openMade(artifactId, path.value)))
-      : file;
-    return yield* found.pipe(
+    return yield* open(artifactId, path.value).pipe(
       Effect.map(({ etag, body }) => {
         const type = typeOf(path.value);
         const headers = new Headers({

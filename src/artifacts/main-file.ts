@@ -1,4 +1,4 @@
-export const KIND_NAMES = { "index.html": "page", "deck.json": "slides" } as const;
+export const KIND_NAMES = { "index.html": "page", "deck.json": "slides", "brand.json": "brand kit" } as const;
 
 export type MainFile = keyof typeof KIND_NAMES;
 

@@ -411,6 +411,13 @@ a {
   word-spacing: normal;
 }
 
+.kind {
+  margin-inline-start: 0.625rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
 .tag {
   margin-inline-start: 0.625rem;
   padding: 0.0625rem 0.375rem;

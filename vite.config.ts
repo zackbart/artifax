@@ -1,7 +1,11 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const IN_PAGES = { bridge: "src/bridge/main.ts", slides: "src/kinds/slides/in-page/main.ts" };
+const IN_PAGES = {
+  "bridge": "src/bridge/main.ts",
+  "slides": "src/kinds/slides/in-page/main.ts",
+  "brand-page": "src/kinds/brand/in-page/main.ts",
+};
 
 const isInPages = (name: string) => name in IN_PAGES;
 

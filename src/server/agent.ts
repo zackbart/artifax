@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Semaphore } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import { Viewer } from "../api.ts";
 import {
@@ -16,6 +16,7 @@ import { agentName, writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
+import { openFile } from "./open-file.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
 
@@ -25,9 +26,11 @@ const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).j
 
 const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
+A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with list_artifacts, read brand.json and follow it. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
+
 After creating or updating one, fix anything listed in problems, then give the person its link.`;
 
-const FILES = `Each file is a relative path with either its text or an upload from create_upload_link. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
+const FILES = `Each file is a relative path with its text, an upload from create_upload_link, or the artifact to copy it from. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
 const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
@@ -35,6 +38,11 @@ const Path = Schema.String.annotate({ description: "A relative path such as css/
 const IncomingFile = Schema.Union([
   Schema.Struct({ path: Path, text: Schema.String.annotate({ description: "The whole file" }) }),
   Schema.Struct({ path: Path, upload: Schema.String.annotate({ description: "The upload that came back" }) }),
+  Schema.Struct({
+    path: Path,
+    from: Schema.String.annotate({ description: "The id of another artifact to copy this file from" }),
+    file: Schema.optionalKey(Path).annotate({ description: "Its path there, if that's different" }),
+  }),
 ]);
 
 const Summary = Schema.Struct({
@@ -94,7 +102,7 @@ const CreateArtifact = Tool.make("create_artifact", {
   description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. Send exactly one main file: ${EVERY_KIND}.\n\n${FILES}\n\n${GUIDES}`,
   parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
   success: Saved,
-  failure: Schema.Union([InvalidSave, UploadExpired]),
+  failure: Schema.Union([InvalidSave, UploadExpired, ArtifactNotFound]),
   dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, false)
@@ -241,15 +249,31 @@ const handlers = (appOrigin: string) =>
         ...withPublicLink(content.publicLink(artifact)),
       });
 
+      const oneAtATime = yield* Semaphore.make(1);
+      const open = openFile(store);
+      const copyFile = ({ path, from, file = path }: { path: string; from: string; file?: string }) =>
+        open(from, file).pipe(
+          Effect.flatMap(({ body }) => Effect.promise(() => new Response(body).bytes())),
+          Effect.flatMap((bytes) => store.upload(bytes)),
+          Effect.map(({ key }) => ({ path, upload: key })),
+          Effect.catchTag(
+            "FileNotFound",
+            () => new InvalidSave({ message: `Nothing was saved. There is no ${file} in artifact ${from}.` }),
+          ),
+          oneAtATime.withPermits(1),
+        );
+
       const receive = (files: ReadonlyArray<typeof IncomingFile.Type>) =>
         Effect.forEach(
           files,
           (file) =>
             "upload" in file
               ? Effect.succeed(file)
-              : store
-                  .upload(new TextEncoder().encode(file.text))
-                  .pipe(Effect.map((upload) => ({ path: file.path, upload: upload.key }))),
+              : "from" in file
+                ? copyFile(file)
+                : store
+                    .upload(new TextEncoder().encode(file.text))
+                    .pipe(Effect.map((upload) => ({ path: file.path, upload: upload.key }))),
           { concurrency: 6 },
         );
 
