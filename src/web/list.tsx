@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Artifact } from "../artifacts/model.ts";
 import { getMe, listArtifacts, startDoc } from "./api.ts";
-import { KIND_LABELS } from "./kinds.ts";
+import { KIND_CARDS } from "./kinds.tsx";
 import { personName } from "./person.ts";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
@@ -47,7 +47,7 @@ export function ArtifactList() {
       <main className="list">
         {me.data !== undefined && artifacts.data !== undefined ? (
           <Tabs label="Whose pages to show" options={OPTIONS} value={shown} onChange={show}>
-            <Rows
+            <Cards
               artifacts={
                 shown === "mine"
                   ? artifacts.data.filter(({ createdBy }) => createdBy === me.data.author)
@@ -101,23 +101,33 @@ function NewDoc() {
   );
 }
 
-function Rows({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact>; readonly empty: string }) {
+function Cards({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact>; readonly empty: string }) {
   if (artifacts.length === 0) return <p className="notice">{empty}</p>;
   return (
-    <ul>
+    <ul className="cards">
       {artifacts.map((artifact) => (
-        <li key={artifact.id}>
-          <a href={`/a/${artifact.id}`}>
-            <span className="title">
-              {artifact.title}
-              {KIND_LABELS[artifact.main] !== undefined && <span className="kind">{KIND_LABELS[artifact.main]}</span>}
-              {artifact.publicKey !== null && <span className="tag">Public</span>}
-            </span>
-            <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>
-            <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
-          </a>
-        </li>
+        <Card key={artifact.id} artifact={artifact} />
       ))}
     </ul>
+  );
+}
+
+function Card({ artifact }: { readonly artifact: Artifact }) {
+  const { label, drawing } = KIND_CARDS[artifact.main];
+  return (
+    <li>
+      <a href={`/a/${artifact.id}`}>
+        <svg className="drawing" viewBox="0 0 160 96" aria-hidden="true">
+          {drawing}
+        </svg>
+        <span className="title">{artifact.title}</span>
+        <span className="about-card">
+          <span className="kind">{label}</span>
+          <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>
+          <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
+        </span>
+        {artifact.publicKey !== null && <span className="tag">Public</span>}
+      </a>
+    </li>
   );
 }
