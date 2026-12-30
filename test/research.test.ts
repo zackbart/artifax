@@ -229,14 +229,14 @@ test("people see a whole number of any size exactly", async () => {
   const numbers = ["-9223372036854775808", "-9007199254740991", "7", "100000000000000001", "9223372036854775807"];
   await change(
     id,
-    `CREATE TABLE "shown" ("the ""id""" INTEGER, "c0" TEXT, real REAL)`,
-    ...numbers.map((number) => `INSERT INTO shown VALUES (${number}, 'x', 1e17)`),
+    `CREATE TABLE seen ("the ""id""" INTEGER, "c0" TEXT, real REAL)`,
+    ...numbers.map((number) => `INSERT INTO seen VALUES (${number}, 'x', 1e17)`),
   );
-  const page = await (await api(`${id}/research/page?table=shown&from=0`)).json();
+  const page = await (await api(`${id}/research/page?table=seen&from=0`)).json();
   const rows = [numbers[0], -9007199254740991, 7, numbers[3], numbers[4]].map((number) => [number, "x", 1e17]);
   expect(page).toEqual({ columns: ['the "id"', "c0", "real"], rows, hasMore: false });
   for (const [at, row] of rows.entries()) {
-    expect(await (await api(`${id}/research/row?table=shown&at=${at}`)).json()).toEqual(row);
+    expect(await (await api(`${id}/research/row?table=seen&at=${at}`)).json()).toEqual(row);
   }
 });
 

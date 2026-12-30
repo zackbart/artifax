@@ -52,7 +52,7 @@ export class ResearchFiles extends Context.Service<
 
 const ALL_READY = `NOT EXISTS (
   SELECT 1 FROM json_each(?) AS added LEFT JOIN blobs ON blobs.key = added.value ->> 'key'
-  WHERE blobs.key IS NULL OR blobs.taken = 1 OR blobs.expires_at IS NULL OR blobs.expires_at <= ?
+  WHERE blobs.taken = 1 OR blobs.expires_at IS NULL OR blobs.expires_at <= ?
 )`;
 const IS_THERE = "EXISTS (SELECT 1 FROM artifacts WHERE id = ?)";
 const IS_WANTED = `(research_files.path = wanted.value
