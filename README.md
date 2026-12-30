@@ -1,27 +1,46 @@
 # artifax
 
-A home for pages your agents make. An agent saves a folder of files, and your team opens it at a link that never changes.
+A private home for the pages your AI agents make.
 
-Early work: saving, opening and listing pages run locally. The agent connection, comments and a deployment guide come next.
+Agents are good at making a plan, a report or a working prototype as a web page. Then the page ends up lost in a chat or a
+folder. With artifax, an agent saves the page once and your team opens it at a link that never changes. When the agent
+improves the page, the link shows the new one.
 
-## Run it locally
+You run it on your own Cloudflare account, behind your own sign-in. Everyone on the team can open every page, and nobody
+outside can.
+
+## What works today
+
+This is early, and it only runs on your own computer so far.
+
+- [x] Save a page with its styles, scripts, data and images
+- [x] Open it, and see changes arrive without a refresh
+- [x] See everything your team has, newest first
+- [ ] Connect your agents
+- [ ] Comment on any part of a page
+- [ ] Put it online with your team's sign-in
+
+## Try it
+
+You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io).
 
 ```sh
 pnpm install
-pnpm run dev
+pnpm run app up
 ```
 
-Open <http://localhost:8790>. Pages load from `127.0.0.1`, which stands in for the separate content domain.
+It prints two links: the list, and a sample page. `pnpm run app down` stops it.
+
+## Is it safe to open a page an agent made?
+
+Each page runs in a locked box on a separate web address. It can't see your sign-in, your other pages or the rest of the
+internet. The one exception is a short list of well-known code libraries and Google Fonts.
 
 ## Work on it
 
-```sh
-pnpm run check    # types, lint, formatting, unused code and tests
-pnpm run verify   # drives the real app in a browser and saves screenshots to .verify/proof
-```
-
-[AGENTS.md](./AGENTS.md) lists the rules and what enforces each one.
+`pnpm run check` runs the tests, and `pnpm run verify` tries the real app in a browser. [AGENTS.md](./AGENTS.md) has the
+rules, for people and agents alike.
 
 ## License
 
-MIT
+[MIT](./LICENSE)

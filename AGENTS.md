@@ -25,7 +25,7 @@ none of those can decide it.
 | Only `sweep.ts` deletes stored bytes                        | `FileBucket` has no `delete`                                     |
 | Saves land whole, and no file is lost or leaked             | `test/store.model.test.ts`, random sequences and races           |
 | The app origin never serves a page's HTML                   | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts` |
-| Pages can't reach the app, sign-in or the internet          | `verify/journeys/locked-down.spec.ts`                            |
+| Pages reach only their own files and a short library list   | `verify/journeys/locked-down.spec.ts`                            |
 | `dev/worker.ts` skips sign-in but only answers on localhost | its origins are built from `localhost` and `127.0.0.1`           |
 | No real email addresses in this public repo                 | `tools/rules.test.ts`                                            |
 

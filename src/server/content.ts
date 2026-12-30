@@ -38,9 +38,20 @@ const TYPES: Record<string, string> = {
 const typeOf = (path: string) =>
   TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "application/octet-stream";
 
+const LIBRARY_HOSTS = ["https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net/npm/", "https://unpkg.com"].join(" ");
+const SCRIPT_HOSTS = [
+  "https://cdn.jsdelivr.net/pyodide/",
+  "https://cdn.tailwindcss.com",
+  "https://code.jquery.com",
+  "https://cdn.plot.ly",
+].join(" ");
+
 const policy = (appOrigin: string) =>
   [
-    "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'",
+    "default-src 'self' data: blob:",
+    `script-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${LIBRARY_HOSTS} ${SCRIPT_HOSTS}`,
+    `style-src 'self' data: blob: 'unsafe-inline' ${LIBRARY_HOSTS} https://fonts.googleapis.com`,
+    `font-src 'self' data: blob: ${LIBRARY_HOSTS} https://fonts.gstatic.com`,
     "form-action 'none'",
     "object-src 'none'",
     `frame-ancestors ${appOrigin}`,
