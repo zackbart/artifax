@@ -2,8 +2,10 @@ import { Clock, Context, Effect, Layer } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
 import { FileNotFound, StorageFailure } from "../artifacts/model.ts";
 import type { Folder, StoredFile } from "./model.ts";
+import { isNamedBy } from "./path.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
+const UPLOADS_AT_ONCE = 6;
 const FILES_ON_A_PAGE = 100;
 
 type Bucket = Pick<R2Bucket, "get" | "put">;
@@ -35,7 +37,10 @@ interface Deleted {
 export class ResearchFiles extends Context.Service<
   ResearchFiles,
   {
-    add(id: string, file: NewFile): Effect.Effect<StoredFile, FileNotFound | StorageFailure>;
+    add(
+      id: string,
+      files: ReadonlyArray<NewFile>,
+    ): Effect.Effect<ReadonlyArray<StoredFile>, FileNotFound | StorageFailure>;
     list(id: string, wanted: Wanted): Effect.Effect<Folder, StorageFailure>;
     count(id: string, path?: string): Effect.Effect<number, StorageFailure>;
     open(id: string, path: string, range?: Range): Effect.Effect<OpenedFile, FileNotFound | StorageFailure>;
@@ -45,52 +50,97 @@ export class ResearchFiles extends Context.Service<
   static readonly layer = (db: D1Database, bucket: Bucket) => Layer.sync(ResearchFiles, () => make(db, bucket));
 }
 
-const IS_READY = "EXISTS (SELECT 1 FROM blobs WHERE key = ? AND taken = 0 AND expires_at > ?)";
+const ALL_READY = `NOT EXISTS (
+  SELECT 1 FROM json_each(?) AS added LEFT JOIN blobs ON blobs.key = added.value ->> 'key'
+  WHERE blobs.key IS NULL OR blobs.taken = 1 OR blobs.expires_at IS NULL OR blobs.expires_at <= ?
+)`;
 const IS_THERE = "EXISTS (SELECT 1 FROM artifacts WHERE id = ?)";
-const IS_OR_HOLDS = `(research_files.path = wanted.value
-  OR substr(research_files.path, 1, length(wanted.value) + 1) = wanted.value || '/')`;
+const IS_WANTED = `(research_files.path = wanted.value
+  OR (substr(wanted.value, -1) = '/' AND substr(research_files.path, 1, length(wanted.value)) = wanted.value))`;
 
 const withoutSlash = (path: string) => path.replace(/\/+$/, "");
 const start = (folder: string) => (withoutSlash(folder) === "" ? "" : `${withoutSlash(folder)}/`);
 
 const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
-  const add = Effect.fn("ResearchFiles.add")(function* (id: string, { path, type, size, body }: NewFile) {
-    const key = crypto.randomUUID();
+  const keepFindable = Effect.fnUntraced(function* (uploads: string) {
     const now = yield* Clock.currentTimeMillis;
     yield* attempt(() =>
       db
-        .prepare("INSERT INTO blobs (key, size, expires_at) VALUES (?, ?, ?)")
-        .bind(key, size, now + UPLOAD_LIFETIME_MS)
+        .prepare(
+          `INSERT INTO blobs (key, size, expires_at)
+           SELECT added.value ->> 'key', added.value ->> 'size', ? FROM json_each(?) AS added WHERE true
+           ON CONFLICT (key) DO UPDATE SET expires_at = max(blobs.expires_at, excluded.expires_at)
+           WHERE blobs.expires_at IS NOT NULL`,
+        )
+        .bind(now, uploads)
         .run(),
     );
-    yield* attempt(() => bucket.put(key, body));
-    const landedAt = yield* Clock.currentTimeMillis;
+  });
+
+  const land = Effect.fnUntraced(function* (id: string, uploads: string) {
+    const now = yield* Clock.currentTimeMillis;
     const [, landed] = yield* attempt(() =>
       db.batch([
         db
           .prepare(
             `UPDATE blobs SET expires_at = ?
-             WHERE key IN (SELECT blob_key FROM research_files WHERE artifact_id = ? AND path = ?) AND ${IS_READY}`,
+             WHERE key IN (
+               SELECT blob_key FROM research_files
+               WHERE artifact_id = ? AND path IN (SELECT added.value ->> 'path' FROM json_each(?) AS added)
+             ) AND ${ALL_READY}`,
           )
-          .bind(landedAt, id, path, key, landedAt),
+          .bind(now, id, uploads, uploads, now),
         db
           .prepare(
             `INSERT INTO research_files (artifact_id, path, blob_key, type)
-             SELECT ?, ?, ?, ? WHERE ${IS_THERE} AND ${IS_READY}
+             SELECT ?, added.value ->> 'path', added.value ->> 'key', added.value ->> 'type'
+             FROM json_each(?) AS added WHERE ${IS_THERE} AND ${ALL_READY}
              ON CONFLICT (artifact_id, path) DO UPDATE SET blob_key = excluded.blob_key, type = excluded.type
              RETURNING path`,
           )
-          .bind(id, path, key, type, id, key, landedAt),
+          .bind(id, uploads, id, uploads, now),
         db
           .prepare(
             `UPDATE blobs SET expires_at = NULL, taken = 1
-             WHERE key = ? AND EXISTS (SELECT 1 FROM research_files WHERE blob_key = blobs.key)`,
+             WHERE key IN (SELECT added.value ->> 'key' FROM json_each(?) AS added)
+             AND EXISTS (SELECT 1 FROM research_files WHERE blob_key = blobs.key)`,
           )
-          .bind(key),
+          .bind(uploads),
       ]),
     );
-    if (landed?.results.length !== 1) return yield* new FileNotFound({ id, path });
-    return { path, size, type };
+    return landed?.results.length;
+  });
+
+  const add = Effect.fn("ResearchFiles.add")(function* (id: string, files: ReadonlyArray<NewFile>) {
+    const [first] = files;
+    if (first === undefined) return [];
+    const uploads = files.map((file) => ({ ...file, key: crypto.randomUUID() }));
+    const recorded = JSON.stringify(uploads.map(({ key, path, type, size }) => ({ key, path, type, size })));
+    const expires = (yield* Clock.currentTimeMillis) + UPLOAD_LIFETIME_MS;
+    yield* attempt(() =>
+      db
+        .prepare(
+          `INSERT INTO blobs (key, size, expires_at)
+           SELECT added.value ->> 'key', added.value ->> 'size', ? FROM json_each(?) AS added`,
+        )
+        .bind(expires, recorded)
+        .run(),
+    );
+    const store = Effect.forEach(uploads, ({ key, body }) => attempt(() => bucket.put(key, body)), {
+      concurrency: UPLOADS_AT_ONCE,
+      discard: true,
+    });
+    const landAll = land(id, recorded).pipe(
+      Effect.filterOrFail(
+        (landed) => landed === files.length,
+        () => new FileNotFound({ id, path: first.path }),
+      ),
+    );
+    yield* store.pipe(
+      Effect.andThen(landAll),
+      Effect.onError(() => Effect.ignore(keepFindable(recorded))),
+    );
+    return files.map(({ path, size, type }) => ({ path, size, type }));
   });
 
   const list = Effect.fn("ResearchFiles.list")(function* (
@@ -130,9 +180,9 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
       db
         .prepare(
           `SELECT count(*) AS files FROM research_files JOIN (SELECT ? AS value) AS wanted
-           WHERE artifact_id = ? AND (wanted.value IS NULL OR ${IS_OR_HOLDS})`,
+           WHERE artifact_id = ? AND (wanted.value IS NULL OR ${IS_WANTED})`,
         )
-        .bind(path === undefined ? null : withoutSlash(path), id)
+        .bind(path ?? null, id)
         .first<number>("files"),
     );
     return counted ?? 0;
@@ -158,8 +208,8 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
   });
 
   const remove = Effect.fn("ResearchFiles.remove")(function* (id: string, paths: ReadonlyArray<string>) {
-    const wanted = JSON.stringify(paths.map(withoutSlash));
-    const isWanted = `artifact_id = ? AND EXISTS (SELECT 1 FROM json_each(?) AS wanted WHERE ${IS_OR_HOLDS})`;
+    const wanted = JSON.stringify(paths);
+    const isWanted = `artifact_id = ? AND EXISTS (SELECT 1 FROM json_each(?) AS wanted WHERE ${IS_WANTED})`;
     const now = yield* Clock.currentTimeMillis;
     const [, gone] = yield* attempt(() =>
       db.batch<{ path: string }>([
@@ -172,9 +222,10 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
       ]),
     );
     const deleted = gone?.results.map(({ path }) => path) ?? [];
-    const isGone = (path: string) =>
-      deleted.some((each) => each === withoutSlash(path) || each.startsWith(start(path)));
-    return { deleted: deleted.length, missing: paths.filter((path) => !isGone(path)) };
+    return {
+      deleted: deleted.length,
+      missing: paths.filter((path) => !deleted.some((each) => isNamedBy(path, each))),
+    };
   });
 
   return ResearchFiles.of({ add, list, count, open, remove });

@@ -28,6 +28,7 @@ export function Button({
       aria-pressed={pressed}
       aria-expanded={expanded}
       disabled={disabled}
+      focusableWhenDisabled
       onClick={onClick}
     >
       {children}

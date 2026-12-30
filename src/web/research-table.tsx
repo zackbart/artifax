@@ -22,7 +22,7 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   const [open, setOpen] = useState<number>();
   const page = useQuery({
     queryKey: ["research", id, "page", name, rows, from],
-    queryFn: ({ signal }) => getResearchPage(id, name, from, signal),
+    queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
     placeholderData: keepPreviousData,
   });
   const go = (to: number) => {
@@ -33,10 +33,11 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   if (page.data === undefined) {
     return <div className="sheet">{page.isError && <p className="notice">This table didn't load.</p>}</div>;
   }
-  const { columns, rows: shown, hasMore } = page.data;
+  const { columns, rows: shown, hasMore, first } = page.data;
+  const isLoading = page.isPlaceholderData;
   return (
-    <section className="sheet" aria-label={name} aria-busy={page.isPlaceholderData}>
-      <div className="rows" key={from}>
+    <section className="sheet" aria-label={name} aria-busy={isLoading}>
+      <div className="rows" key={first}>
         <table>
           <thead>
             <tr>
@@ -50,7 +51,7 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
           </thead>
           <tbody>
             {shown.map((values, index) => {
-              const at = from + index;
+              const at = first + index;
               return (
                 <tr key={at} data-open={open === at}>
                   <th scope="row">
@@ -70,15 +71,15 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
         </table>
         {shown.length === 0 && <p className="notice">No rows yet.</p>}
       </div>
-      {(from > 0 || hasMore) && (
+      {(first > 0 || hasMore) && (
         <footer>
           <span>
-            {count.format(from + 1)} to {count.format(from + shown.length)} of {count.format(rows)}
+            {count.format(first + 1)} to {count.format(first + shown.length)} of {count.format(rows)}
           </span>
-          <Button look="quiet" disabled={from === 0} onClick={() => go(Math.max(0, from - ON_A_PAGE))}>
+          <Button look="quiet" disabled={isLoading || first === 0} onClick={() => go(Math.max(0, first - ON_A_PAGE))}>
             Previous
           </Button>
-          <Button look="quiet" disabled={!hasMore} onClick={() => go(from + ON_A_PAGE)}>
+          <Button look="quiet" disabled={isLoading || !hasMore} onClick={() => go(first + ON_A_PAGE)}>
             Next
           </Button>
         </footer>

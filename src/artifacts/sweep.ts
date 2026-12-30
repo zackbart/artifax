@@ -20,7 +20,10 @@ const sweepBatch = Effect.fnUntraced(function* (db: D1Database, bucket: R2Bucket
   if (keys.length === 0) return 0;
   yield* attempt(() => bucket.delete(keys));
   yield* attempt(() =>
-    db.prepare("DELETE FROM blobs WHERE key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(keys)).run(),
+    db
+      .prepare("DELETE FROM blobs WHERE key IN (SELECT value FROM json_each(?)) AND expires_at <= ?")
+      .bind(JSON.stringify(keys), expiredBy)
+      .run(),
   );
   return keys.length;
 });

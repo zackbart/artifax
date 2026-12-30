@@ -176,7 +176,8 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
           yield* research.check(id);
           const type = keptType(path, request.headers.get("content-type"));
           const body = request.body ?? new Uint8Array();
-          return Response.json(yield* files.add(id, { path, type, size, body }), { headers: FOR_PAGES });
+          const [added] = yield* files.add(id, [{ path, type, size, body }]);
+          return Response.json(added, { headers: FOR_PAGES });
         }),
       ),
   };

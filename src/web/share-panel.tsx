@@ -2,11 +2,11 @@ import { type ReactNode, useState } from "react";
 import { ActionButton } from "./ui/action-button.tsx";
 import { LinkField } from "./ui/link-field.tsx";
 
-interface SharePanelProps {
+export interface SharePanelProps {
   readonly link: string | null;
   readonly onChange: (isPublic: boolean) => Promise<void>;
   readonly needsAPage: boolean;
-  readonly gets?: ReactNode;
+  readonly gets?: { readonly list: ReactNode; readonly isShown: boolean };
 }
 
 export function SharePanel({ link, onChange, needsAPage, gets }: SharePanelProps) {
@@ -28,14 +28,16 @@ export function SharePanel({ link, onChange, needsAPage, gets }: SharePanelProps
               With a public link, anyone who has it can see this and every later change, without signing in. They can't
               change anything, and they don't see names or comments.
             </p>
-            {gets}
-            <ActionButton onAct={() => onChange(true)}>Create a public link</ActionButton>
+            {gets?.list}
+            <ActionButton disabled={gets?.isShown === false} onAct={() => onChange(true)}>
+              Create a public link
+            </ActionButton>
           </>
         ) : (
           <>
             <p>Anyone with this link can see this and every later change.</p>
             <LinkField label="Public link" link={link} />
-            {gets}
+            {gets?.list}
             <div className="actions">
               <ActionButton
                 onAct={async () => {

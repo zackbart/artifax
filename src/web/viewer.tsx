@@ -27,7 +27,7 @@ import { addressOf, useComments } from "./use-comments.ts";
 import { useDoc } from "./use-doc.ts";
 import { usePresenting } from "./use-presenting.ts";
 import { useWriting } from "./use-writing.ts";
-import { WhatPeopleGet } from "./what-people-get.tsx";
+import { ShareResearch } from "./what-people-get.tsx";
 
 const CHECK_EVERY_MS = 4_000;
 const NOT_YET_SAVED = { saving: "Saving…", failed: "Not saved yet. Trying again." };
@@ -82,6 +82,10 @@ export function Viewer({ id }: { readonly id: string }) {
   const keepsItsPlace = isDeck || shown?.main === "board.json";
   const isResearch = shown?.main === "research.json";
   const hasPage = !isResearch || shown.files.some(({ path }) => path === "index.html");
+  const share = async (isPublic: boolean) => {
+    await setPublic(id, isPublic);
+    await client.invalidateQueries({ queryKey });
+  };
   const isOnData = isResearch && (wantsData || !hasPage);
   const isMidway = picking || comments.draft !== undefined || writing.isWriting;
   const isBusy = (inUse && !keepsItsPlace) || show.presenting || isMidway;
@@ -283,17 +287,12 @@ export function Viewer({ id }: { readonly id: string }) {
             )}
           </div>
           {comments.isOpen && <CommentPanel comments={comments} />}
-          {isSharing && (
-            <SharePanel
-              link={publicLink}
-              needsAPage={!hasPage}
-              gets={isResearch && <WhatPeopleGet id={id} />}
-              onChange={async (isPublic) => {
-                await setPublic(id, isPublic);
-                await client.invalidateQueries({ queryKey });
-              }}
-            />
-          )}
+          {isSharing &&
+            (isResearch ? (
+              <ShareResearch id={id} link={publicLink} needsAPage={!hasPage} onChange={share} />
+            ) : (
+              <SharePanel link={publicLink} needsAPage={false} onChange={share} />
+            ))}
           {writing.isOpen && (
             <EditPanel
               title={shown.title}

@@ -23,6 +23,12 @@ export interface Change {
   readonly params?: ReadonlyArray<Value | FromFile>;
 }
 
+interface Removed {
+  readonly deleted: number;
+  readonly missing: ReadonlyArray<string>;
+  readonly problems?: ReadonlyArray<string>;
+}
+
 type Failure = ArtifactNotFound | ResearchRefused | StorageFailure;
 
 export class Research extends Context.Service<
@@ -36,6 +42,7 @@ export class Research extends Context.Service<
     contents(id: string): Effect.Effect<Contents, Failure>;
     page(id: string, table: string, from: number): Effect.Effect<Page, Failure>;
     row(id: string, table: string, at: number): Effect.Effect<ReadonlyArray<Value>, Failure>;
+    remove(id: string, paths: ReadonlyArray<string>): Effect.Effect<Removed, Failure>;
     sharing(id: string): Effect.Effect<Sharing, Failure>;
   }
 >()("artifax/server/Research") {
@@ -154,6 +161,23 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     return yield* inDatabase<ReadonlyArray<Value>>(id, (database) => database.row(table, at));
   });
 
+  const foldersIn = (id: string, paths: ReadonlyArray<string>) =>
+    Effect.filter(
+      paths.filter((path) => !path.endsWith("/")),
+      (path) => files.count(id, `${path}/`).pipe(Effect.map((count) => count > 0)),
+      { concurrency: 6 },
+    );
+
+  const remove = Effect.fn("Research.remove")(function* (id: string, paths: ReadonlyArray<string>) {
+    yield* check(id);
+    const removed = yield* files.remove(id, paths);
+    const folders = yield* foldersIn(id, removed.missing);
+    const problems = folders.map(
+      (path) => `${path} is a folder, so nothing in it was deleted. To delete everything in it, send ${path}/.`,
+    );
+    return { ...removed, ...(problems.length > 0 && { problems }) };
+  });
+
   const sharing = Effect.fn("Research.sharing")(function* (id: string) {
     const { artifact, allowed } = yield* open(id);
     const queries = yield* Effect.forEach(allowed.queries, ([name, sql]) =>
@@ -167,14 +191,25 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     const shared = yield* Effect.forEach(allowed.files, (path) =>
       files.count(id, path).pipe(Effect.map((count) => ({ path, files: count }))),
     );
-    const problems = [allowed.problem, ...queries.map(({ problem }) => problem)].filter((each) => each !== undefined);
+    const folders = yield* foldersIn(
+      id,
+      shared.filter(({ files: count }) => count === 0).map(({ path }) => path),
+    );
+    const problems = [
+      allowed.problem,
+      ...queries.map(({ problem }) => problem),
+      ...folders.map(
+        (path) =>
+          `${PUBLIC_PATH}: ${path} is a folder, so naming it without a slash shares nothing. To share everything in it, write ${path}/.`,
+      ),
+    ].filter((each) => each !== undefined);
     return {
       hasPage: artifact.files.some(({ path }) => path === ENTRY_PATH),
       problems,
       queries: queries.filter(({ problem }) => problem === undefined).map(({ name, columns }) => ({ name, columns })),
-      files: shared,
+      files: shared.filter(({ path }) => !folders.includes(path)),
     };
   });
 
-  return Research.of({ check, ask, mayOpen: mayOpenFile, query, change, contents, page, row, sharing });
+  return Research.of({ check, ask, mayOpen: mayOpenFile, query, change, contents, page, row, remove, sharing });
 });

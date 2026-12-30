@@ -177,6 +177,31 @@ test("people outside get named queries and listed files, and nothing that hints 
   }
 });
 
+test("a public folder needs its slash, and a public file is only that file", async () => {
+  const id = await start({ "public.json": '{"files":["photos","report.txt"]}' });
+  await alice.call("add_research_files", { id, files: [{ path: "report.txt/draft.txt", text: "draft" }] });
+  const outside = await makePublic(id);
+  const statuses = () =>
+    Promise.all(
+      ["report.txt", "report.txt/draft.txt", "photos/oak.txt"].map((path) =>
+        statusOf(`${outside}_research/files/${path}`),
+      ),
+    );
+  expect(await statuses()).toEqual([200, 404, 404]);
+  const files = [{ path: "public.json", text: '{"files":["photos/","report.txt/"]}' }];
+  await alice.call("update_artifact", { id, basedOn: 1, files });
+  expect(await statuses()).toEqual([404, 200, 200]);
+});
+
+test("a query for people outside never gives them a rounded number", async () => {
+  const queries = { big: "SELECT 100000000000000001 AS id", exact: "SELECT '100000000000000001' AS id" };
+  const id = await start({ "public.json": JSON.stringify({ queries }) });
+  const [team, outside] = [await contentUrl(id), await makePublic(id)];
+  expect(await ask(outside, "big")).toMatchObject({ status: 400, text: "That query didn't work." });
+  expect((await ask(team, "big")).text).toContain("CAST(id AS TEXT)");
+  expect((await ask(outside, "exact")).rows).toEqual([{ id: "100000000000000001" }]);
+});
+
 test("without public.json, or with a broken one, people outside get the page and no data", async () => {
   for (const files of [{}, { "public.json": '{"queries":{"by town":"SELECT 1"},"files":["report.txt"]}' }]) {
     const outside = await makePublic(await start(files));

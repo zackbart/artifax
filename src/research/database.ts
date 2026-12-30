@@ -1,7 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Column, Page, Rows, Table } from "./model.ts";
 import { DatabaseRefusal, type Outcome, outcomeOf } from "./refusal.ts";
-import { bytesIn, changesRows, type Command, queryWithoutValues, statementFor, type Value } from "./sql.ts";
+import {
+  bytesIn,
+  changesRows,
+  type Command,
+  mayBeRounded,
+  queryWithoutValues,
+  statementFor,
+  type Value,
+} from "./sql.ts";
 
 const MOST_ROWS = 1000;
 const MOST_BYTES = 1_000_000;
@@ -38,6 +46,18 @@ const inACell = (value: SqlStorageValue): Value => {
   return `${value.slice(0, LONGEST_IN_A_CELL)}…`;
 };
 
+const refuseRounded = (row: Readonly<Record<string, Value>>) => {
+  const rounded = Object.keys(row).find((name) => mayBeRounded(row[name] ?? null));
+  if (rounded === undefined) return;
+  throw new DatabaseRefusal(
+    `${rounded} holds a number too large to give exactly. Ask for it as text: CAST(${rounded} AS TEXT).`,
+  );
+};
+
+const exactly = (name: string) =>
+  `iif(typeof(${name}) = 'integer' AND ${name} NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER},
+    CAST(${name} AS TEXT), ${name})`;
+
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 export class ResearchDatabase extends DurableObject {
@@ -67,6 +87,7 @@ export class ResearchDatabase extends DurableObject {
         const row = Object.fromEntries(columns.map((name, index) => [name, plain(values[index] ?? null)]));
         room -= bytesIn(JSON.stringify(row));
         if (rows.length === MOST_ROWS || room < 0) return { columns, rows, stoppedEarly: true };
+        refuseRounded(row);
         rows.push(row);
       }
       return { columns, rows };
@@ -108,12 +129,25 @@ export class ResearchDatabase extends DurableObject {
     return this.ctx.storage.sql.exec<{ rows: number }>(`SELECT count(*) AS rows FROM ${quoted(table)}`).one().rows;
   }
 
+  #seen(table: string, from: number, most: number) {
+    const { sql } = this.ctx.storage;
+    const all = `SELECT * FROM main.${quoted(table)}`;
+    const columns = sql.exec(`${all} LIMIT 0`).columnNames;
+    const names = columns.map((_, index) => `c${index}`);
+    const rows = sql.exec(
+      `WITH seen(${names.join(", ")}) AS (${all} LIMIT ? OFFSET ?) SELECT ${names.map(exactly).join(", ")} FROM seen`,
+      most,
+      from,
+    );
+    return { columns, rows: [...rows.raw()] };
+  }
+
   page(table: string, from: number): Outcome<Page> {
-    return this.#read((sql) => {
-      const cursor = sql.exec(`SELECT * FROM ${quoted(table)} LIMIT ? OFFSET ?`, ROWS_ON_A_PAGE + 1, from);
-      const rows = [...cursor.raw()].map((values) => values.map(inACell));
+    return this.#read(() => {
+      const seen = this.#seen(table, from, ROWS_ON_A_PAGE + 1);
+      const rows = seen.rows.map((values) => values.map(inACell));
       return {
-        columns: cursor.columnNames,
+        columns: seen.columns,
         rows: rows.slice(0, ROWS_ON_A_PAGE),
         hasMore: rows.length > ROWS_ON_A_PAGE,
       };
@@ -121,8 +155,8 @@ export class ResearchDatabase extends DurableObject {
   }
 
   row(table: string, at: number): Outcome<ReadonlyArray<Value>> {
-    return this.#read((sql) => {
-      const [row] = sql.exec(`SELECT * FROM ${quoted(table)} LIMIT 1 OFFSET ?`, at).raw();
+    return this.#read(() => {
+      const [row] = this.#seen(table, at, 1).rows;
       if (row === undefined) throw new DatabaseRefusal("That row isn't there any more.");
       return row.map(plain);
     });

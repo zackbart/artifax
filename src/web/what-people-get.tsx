@@ -1,20 +1,40 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Sharing } from "../research/model.ts";
 import { getSharing } from "./api.ts";
+import { SharePanel, type SharePanelProps } from "./share-panel.tsx";
 
 const CHECK_EVERY_MS = 4_000;
 const together = new Intl.ListFormat("en", { type: "conjunction" });
 
-const filesIn = (files: number) =>
-  files === 0 ? "nothing there yet" : files === 1 ? "1 file" : `${files} files, and any added later`;
+const filesIn = ({ path, files }: Sharing["files"][number]) => {
+  if (files === 0) return "nothing there yet";
+  const inside = files === 1 ? "1 file" : `${files} files`;
+  return path.endsWith("/") ? `${inside}, and any added later` : inside;
+};
 
-export function WhatPeopleGet({ id }: { readonly id: string }) {
+interface ShareResearchProps extends Omit<SharePanelProps, "gets"> {
+  readonly id: string;
+}
+
+export function ShareResearch({ id, ...panel }: ShareResearchProps) {
   const sharing = useQuery({
     queryKey: ["research", id, "sharing"],
     queryFn: ({ signal }) => getSharing(id, signal),
     refetchInterval: CHECK_EVERY_MS,
+    enabled: !panel.needsAPage,
   });
-  if (sharing.data === undefined) return sharing.isError && <p role="alert">What people get didn't load.</p>;
-  const { queries, files, problems } = sharing.data;
+  const isShown = sharing.data !== undefined;
+  const list = isShown ? (
+    <WhatPeopleGet sharing={sharing.data} />
+  ) : sharing.errorUpdateCount > 0 ? (
+    <p role="alert">What people get didn't load. Trying again.</p>
+  ) : (
+    <p className="note">Checking what people get…</p>
+  );
+  return <SharePanel {...panel} gets={{ list, isShown }} />;
+}
+
+function WhatPeopleGet({ sharing: { queries, files, problems } }: { readonly sharing: Sharing }) {
   return (
     <div className="gets">
       {queries.length + files.length === 0 ? (
@@ -28,9 +48,9 @@ export function WhatPeopleGet({ id }: { readonly id: string }) {
                 <strong>{name}</strong>: {together.format(columns)}
               </li>
             ))}
-            {files.map(({ path, files: inside }) => (
-              <li key={path}>
-                <strong>{path}</strong>: {filesIn(inside)}
+            {files.map((shared) => (
+              <li key={shared.path}>
+                <strong>{shared.path}</strong>: {filesIn(shared)}
               </li>
             ))}
           </ul>

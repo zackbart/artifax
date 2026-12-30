@@ -5,8 +5,10 @@ import type { Databases } from "../src/research/sweep.ts";
 import { agentFor } from "../verify/agent.ts";
 import { APP, options } from "./options.ts";
 
-const appWith = (research: Databases) => {
-  const app = createApp({ ...options, research });
+const appWith = (research: Databases, files: Partial<R2Bucket> = {}) => {
+  const { FILES } = env;
+  const bucket = { put: FILES.put.bind(FILES), get: FILES.get.bind(FILES), delete: FILES.delete.bind(FILES), ...files };
+  const app = createApp({ ...options, research, files: bucket as R2Bucket });
   const alice = agentFor({
     url: APP,
     fetch: (url, init) => app.agent(new Request(url, init as RequestInit<never>), "alice@example.com"),
@@ -181,6 +183,63 @@ test("a view that lost its table never hides the other tables", async () => {
   expect((await api(`${id}/research`)).status).toBe(200);
 });
 
+test("a whole number too large to give exactly is refused, never rounded", async () => {
+  const id = await start();
+  const [one, other] = ["100000000000000000", "100000000000000001"];
+  await change(
+    id,
+    "CREATE TABLE posts (id INTEGER PRIMARY KEY, said TEXT, score REAL)",
+    `INSERT INTO posts VALUES (${one}, 'one', 1e300), (${other}, 'other', 2.5), (-9223372036854775808, 'least', 1e19)`,
+    "INSERT INTO posts VALUES (9007199254740991, 'safe', 1), (9007199254740992, 'first unsafe', 1)",
+    "INSERT INTO posts VALUES (9223372036854775807, 'most', 1)",
+  );
+  for (const said of ["one", "other", "least", "first unsafe", "most"]) {
+    const refused = await refusedQuery(id, "SELECT said, id FROM posts WHERE said = ?", [said]);
+    expect([said, refused]).toEqual([said, expect.stringContaining("CAST(id AS TEXT)")]);
+  }
+  expect((await query(id, "SELECT id, score FROM posts WHERE said = 'safe'")).rows).toEqual([
+    { id: Number.MAX_SAFE_INTEGER, score: 1 },
+  ]);
+  expect((await query(id, "SELECT score FROM posts ORDER BY score DESC LIMIT 2")).rows).toEqual([
+    { score: 1e300 },
+    { score: 1e19 },
+  ]);
+  const sql = "SELECT CAST(id AS TEXT) AS id FROM posts WHERE id = ?";
+  expect((await query(id, sql, [other])).rows).toEqual([{ id: other }]);
+
+  const rounded = Number(one);
+  expect(await refusedQuery(id, sql, [rounded])).toContain("Send it as text");
+  const statements = [
+    { sql: "DELETE FROM posts WHERE said = 'safe'" },
+    { sql: "DELETE FROM posts WHERE id = ?", params: [rounded] },
+  ];
+  expect(await alice.refusal("change_research", { id, statements })).toContain("Send it as text");
+  expect(await change(id, { sql: "DELETE FROM posts WHERE id = ?", params: [other] })).toEqual({ rowsChanged: 1 });
+  expect((await query(id, "SELECT said FROM posts ORDER BY id")).rows.map(({ said }) => said)).toEqual([
+    "least",
+    "safe",
+    "first unsafe",
+    "one",
+    "most",
+  ]);
+});
+
+test("people see a whole number of any size exactly", async () => {
+  const id = await start();
+  const numbers = ["-9223372036854775808", "-9007199254740991", "7", "100000000000000001", "9223372036854775807"];
+  await change(
+    id,
+    `CREATE TABLE "shown" ("the ""id""" INTEGER, "c0" TEXT, real REAL)`,
+    ...numbers.map((number) => `INSERT INTO shown VALUES (${number}, 'x', 1e17)`),
+  );
+  const page = await (await api(`${id}/research/page?table=shown&from=0`)).json();
+  const rows = [numbers[0], -9007199254740991, 7, numbers[3], numbers[4]].map((number) => [number, "x", 1e17]);
+  expect(page).toEqual({ columns: ['the "id"', "c0", "real"], rows, hasMore: false });
+  for (const [at, row] of rows.entries()) {
+    expect(await (await api(`${id}/research/row?table=shown&at=${at}`)).json()).toEqual(row);
+  }
+});
+
 test("a query stops at 1,000 rows or 1 MB, and says so", async () => {
   const id = await start();
   const upTo = (most: number, value = "n") =>
@@ -253,6 +312,39 @@ test("files go straight in at their paths, keep their type and never touch the p
     files: [{ path: "index.html" }, { path: "research.json" }],
     research: { files: 6 },
   });
+});
+
+test("files written in one call all land or none do", async () => {
+  const id = await start();
+  const files = [
+    { path: "a.txt", text: "new" },
+    { path: "b.txt", text: "new" },
+  ];
+  await alice.call("add_research_files", { id, files: [{ path: "a.txt", text: "old" }] });
+  const before = await storedKeys();
+  let puts = 0;
+  const { alice: unlucky } = appWith(env.RESEARCH, {
+    put: (async (key: string, body: Uint8Array) => {
+      puts += 1;
+      if (puts === 2) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throw new Error("Storage is down");
+      }
+      return env.FILES.put(key, body);
+    }) as R2Bucket["put"],
+  });
+  expect(await unlucky.refusal("add_research_files", { id, files })).toContain("internal server error");
+  expect(await (await open(id, "a.txt")).text()).toBe("old");
+  expect((await list(id)).files.map(({ path }) => path)).toEqual(["a.txt"]);
+  await sweepLater();
+  expect(await storedKeys()).toEqual(before);
+
+  const twice = [...files, { path: "a.txt", text: "newer" }];
+  expect(await alice.refusal("add_research_files", { id, files: twice })).toContain("a.txt is in files twice");
+  expect(await storedKeys()).toEqual(before);
+  await alice.call("add_research_files", { id, files });
+  expect(await (await open(id, "a.txt")).text()).toBe("new");
+  expect(await (await open(id, "b.txt")).text()).toBe("new");
 });
 
 test("an upload link takes files for one research only, and nothing else", async () => {
@@ -411,6 +503,80 @@ test("replaced and deleted files are cleaned up, and nothing else is", async () 
   expect(await (await open(id, "bb.txt")).text()).toBe("bb.txt");
 });
 
+test("a path deletes that exact file, and only a slash at the end deletes a folder", async () => {
+  const id = await start();
+  const add = (...paths: ReadonlyArray<string>) =>
+    alice.call("add_research_files", { id, files: paths.map((path) => ({ path, text: path })) });
+  const remove = (...paths: ReadonlyArray<string>) => alice.call("delete_research_files", { id, paths });
+  const left = async () => (await list(id, { search: "source" })).files.map(({ path }) => path);
+  await add("source", "source/a.txt", "source/b/c.txt", "sources/d.txt");
+  expect(await remove("source")).toEqual({ deleted: 1, missing: [] });
+  expect(await left()).toEqual(["source/a.txt", "source/b/c.txt", "sources/d.txt"]);
+  expect(await remove("source", "nope", "nope/", "/")).toEqual({
+    deleted: 0,
+    missing: ["source", "nope", "nope/", "/"],
+    problems: [expect.stringContaining("send source/")],
+  });
+  await add("source");
+  expect(await remove("source/")).toEqual({ deleted: 2, missing: [] });
+  expect(await left()).toEqual(["source", "sources/d.txt"]);
+});
+
+test("an upload that outlived its place leaves nothing behind, whenever the clean-up runs", async () => {
+  const id = await start();
+  const link = await linkFor(id);
+  await sweepLater();
+  const before = await storedKeys();
+  const slowly = async (path: string, to = app) => {
+    const { readable, writable } = new FixedLengthStream(4);
+    const headers = { "content-length": "4" };
+    const sent = to.fetch(new Request(`${link}/${path}`, { method: "PUT", body: readable, headers }));
+    const writer = writable.getWriter();
+    await writer.write(new Uint8Array(2));
+    await expect.poll(uploading).toBe(1);
+    return async () => {
+      await writer.write(new Uint8Array(2));
+      await writer.close();
+      return (await sent).status;
+    };
+  };
+
+  const finish = await slowly("late.txt");
+  await sweepLater();
+  expect(await finish()).toBe(404);
+  await sweepLater();
+  expect(await storedKeys()).toEqual(before);
+
+  const finishMidSweep = await slowly("later.txt");
+  const said: Array<number> = [];
+  const files = {
+    delete: async (keys: string | Array<string>) => {
+      await env.FILES.delete(keys);
+      said.push(await finishMidSweep());
+    },
+  };
+  await sweepLater(appWith(env.RESEARCH, files).app);
+  expect(said).toEqual([404]);
+  await sweepLater();
+  expect(await storedKeys()).toEqual(before);
+
+  const { app: unlucky } = appWith(env.RESEARCH, {
+    put: (async (key: string, body: ReadableStream) => {
+      await env.FILES.put(key, body);
+      throw new Error("The answer got lost");
+    }) as R2Bucket["put"],
+  });
+  const finishUnheard = await slowly("latest.txt", unlucky);
+  await sweepLater();
+  expect(await finishUnheard()).toBe(500);
+  await sweepLater();
+  expect(await storedKeys()).toEqual(before);
+  expect(await uploading()).toBe(0);
+});
+
+const uploading = () =>
+  env.DB.prepare("SELECT count(*) AS n FROM blobs WHERE expires_at IS NOT NULL").first<number>("n");
+
 test("deleting research erases its database and files, and a late write can't bring them back", async () => {
   const before = await storedKeys();
   const id = await start();
@@ -530,7 +696,7 @@ test("research needs its own page before it can be public, and a person sees wha
             wrong: "SELECT nope FROM plants",
             writes: "DELETE FROM plants",
           },
-          files: ["photos/", "plan.pdf"],
+          files: ["photos/", "plan.pdf", "photos", "photos/b", "photos/a"],
         }),
       },
     ],
@@ -539,13 +705,16 @@ test("research needs its own page before it can be public, and a person sees wha
     "index.html uses gone.png, which isn't saved in this artifact.",
     "public.json: wrong doesn't work. The database said: no such column: nope at offset 7",
     expect.stringContaining("public.json: writes doesn't work. A query can only read"),
+    expect.stringContaining("photos is a folder, so naming it without a slash shares nothing"),
+    expect.stringContaining("write photos/b/"),
   ]);
   expect(await (await api(`${id}/research/sharing`)).json()).toMatchObject({
     hasPage: true,
     queries: [{ name: "tall", columns: ["name", "how tall?"] }],
     files: [
-      { path: "photos", files: 2 },
+      { path: "photos/", files: 2 },
       { path: "plan.pdf", files: 0 },
+      { path: "photos/a", files: 1 },
     ],
   });
   expect((await turnOn()).status).toBe(200);

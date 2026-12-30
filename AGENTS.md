@@ -68,6 +68,10 @@ none of those can decide it.
 | Every research read is undone, so a query can't write                 | `readOnly` in `src/research/database.ts`, `test/research-pages.test.ts`         |
 | Outsiders get only the queries and files `public.json` names          | `Research.ask` and `mayOpen`, `test/research-pages.test.ts`                     |
 | A person sees what outsiders will get before sharing research         | `what-people-get.tsx`, `verify/journeys/research.spec.ts`                       |
+| Research never gives or takes a rounded whole number                  | `mayBeRounded` in `src/research/sql.ts`, `test/research.test.ts`                |
+| Only a path that ends in a slash deletes or shares a folder           | `isNamedBy`, `test/research.test.ts`, `test/research-pages.test.ts`             |
+| Research files sent together all land, or none do                     | `land` in `src/research/store.ts`, `test/research.test.ts`                      |
+| An upload that came too late still gets cleaned up                    | `keepFindable` in `src/research/store.ts`, `test/research.test.ts`              |
 | Research is only shared once it has a page of its own                 | `HAS_A_PAGE` in `src/artifacts/store.ts`, `test/research.test.ts`               |
 | Stored files never run, and most only download                        | `src/server/research-pages.ts`, `test/research.test.ts`                         |
 | Deleted research stays deleted, late writes and uploads included      | `ERASED` in `database.ts`, `databases_to_erase`, `test/research.test.ts`        |
