@@ -6,8 +6,8 @@ Agents are good at making a plan, a report, a working prototype or a slide deck.
 folder. With artifax, an agent saves it once and your team opens it at a link that never changes. When the agent improves
 it, the link shows the new one.
 
-You run it on your own Cloudflare account, behind your own sign-in. Everyone on the team can open every page, and nobody
-outside can.
+You run it on your own Cloudflare account, behind your own sign-in. Everyone on the team can open every page. Nobody
+outside can, unless you turn on a public link for that one page.
 
 ## What works today
 
@@ -21,7 +21,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Make slides, present them full screen and save them as a PDF
 - [x] Fix words and titles yourself, right on the page
 - [x] Start a new page or deck from a copy
-- [ ] Share a page or slides with someone outside the team
+- [x] Share a page or slides with someone outside the team, and stop sharing any time
 - [ ] Put it online with your team's sign-in
 
 ## Try it

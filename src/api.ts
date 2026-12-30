@@ -27,7 +27,11 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
     HttpApiEndpoint.get("list", "/artifacts", { success: Schema.Array(Artifact) }),
     HttpApiEndpoint.get("get", "/artifacts/:id", {
       params: { id: Schema.String },
-      success: Schema.Struct({ ...ArtifactWithFiles.fields, contentUrl: Schema.String }),
+      success: Schema.Struct({
+        ...ArtifactWithFiles.fields,
+        contentUrl: Schema.String,
+        publicLink: Schema.NullOr(Schema.String),
+      }),
       error: ArtifactNotFound,
     }),
     HttpApiEndpoint.post("copy", "/artifacts/:id/copy", {
@@ -40,6 +44,12 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       payload: Schema.Struct({ title: Schema.String }),
       success: Artifact,
       error: [ArtifactNotFound, InvalidSave],
+    }),
+    HttpApiEndpoint.put("setPublic", "/artifacts/:id/public", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ isPublic: Schema.Boolean }),
+      success: Schema.Struct({ publicLink: Schema.NullOr(Schema.String) }),
+      error: ArtifactNotFound,
     }),
     HttpApiEndpoint.post("findWords", "/artifacts/:id/words/find", {
       params: { id: Schema.String },

@@ -69,6 +69,8 @@ export class ArtifactStore extends Context.Service<
     create(input: CreateInput): Effect.Effect<Artifact, SaveFailure>;
     save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
+    setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
+    findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
     list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
@@ -80,7 +82,7 @@ export class ArtifactStore extends Context.Service<
 }
 
 const ARTIFACT_COLUMNS = `id, title, save, created_at AS createdAt, created_by AS createdBy,
-  updated_at AS updatedAt, updated_by AS updatedBy`;
+  updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey`;
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
   WHERE blobs.expires_at > ?) = ?`;
@@ -296,6 +298,26 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return copied?.results[0] ?? (yield* new ArtifactNotFound({ id: input.id }));
   });
 
+  const setPublic = Effect.fn("ArtifactStore.setPublic")(function* (id: string, isPublic: boolean) {
+    const changed = yield* attempt(() =>
+      db
+        .prepare(
+          `UPDATE artifacts SET public_key = iif(?, coalesce(public_key, ?), NULL)
+           WHERE id = ? RETURNING ${ARTIFACT_COLUMNS}`,
+        )
+        .bind(isPublic ? 1 : 0, newId(), id)
+        .first<Artifact>(),
+    );
+    return changed ?? (yield* new ArtifactNotFound({ id }));
+  });
+
+  const findPublic = Effect.fn("ArtifactStore.findPublic")(function* (key: string) {
+    const id = yield* attempt(() =>
+      db.prepare("SELECT id FROM artifacts WHERE public_key = ?").bind(key).first<string>("id"),
+    );
+    return id ?? undefined;
+  });
+
   const get = Effect.fn("ArtifactStore.get")(function* (id: string) {
     const [artifacts, files] = yield* attempt(() =>
       db.batch([
@@ -373,5 +395,5 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  return ArtifactStore.of({ upload, create, save, copy, get, list, open, texts, remove });
+  return ArtifactStore.of({ upload, create, save, copy, setPublic, findPublic, get, list, open, texts, remove });
 };

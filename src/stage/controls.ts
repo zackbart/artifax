@@ -1,0 +1,59 @@
+const LOOK = `
+div { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px }
+button {
+  padding: 8px 14px; border: 1px solid #111; border-radius: 1px; background: #fff; color: #111;
+  font: 600 13px/1.4 system-ui, sans-serif; cursor: pointer;
+}
+button:hover { background: #f1f1ee }
+button:focus-visible { outline: 2px solid #111; outline-offset: 2px }
+[hidden] { display: none }
+@media print { div { display: none } }`;
+
+export const CONTROLS = "artifax-controls";
+
+interface Actions {
+  readonly present: (on: boolean) => void;
+}
+
+export const addControls = ({ present }: Actions) => {
+  const host = document.createElement(CONTROLS);
+  const root = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = LOOK;
+  const bar = document.createElement("div");
+  root.append(style, bar);
+
+  const button = (label: string, act: () => void) => {
+    const made = document.createElement("button");
+    made.textContent = label;
+    made.addEventListener("click", act);
+    bar.append(made);
+    return made;
+  };
+
+  const show = (presenting: boolean, fills: boolean) => {
+    pdf.hidden = presenting;
+    start.hidden = presenting;
+    done.hidden = !presenting || fills;
+  };
+
+  const stop = () => {
+    present(false);
+    show(false, false);
+    if (document.fullscreenElement !== null) void document.exitFullscreen();
+  };
+
+  const pdf = button("Save as PDF", () => window.print());
+  const start = button("Present", () => {
+    present(true);
+    show(true, true);
+    document.documentElement.requestFullscreen().catch(() => show(true, false));
+  });
+  const done = button("Done", stop);
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement === null) stop();
+  });
+  show(false, false);
+  document.body.append(host);
+  return { stop };
+};

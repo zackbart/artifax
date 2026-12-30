@@ -30,6 +30,7 @@ export const Artifact = Schema.Struct({
   createdBy: Schema.String,
   updatedAt: Schema.Int,
   updatedBy: Schema.String,
+  publicKey: Schema.NullOr(Schema.String),
 });
 export type Artifact = typeof Artifact.Type;
 

@@ -85,7 +85,10 @@ function Rows({ artifacts, empty }: { readonly artifacts: ReadonlyArray<Artifact
       {artifacts.map((artifact) => (
         <li key={artifact.id}>
           <a href={`/a/${artifact.id}`}>
-            <span className="title">{artifact.title}</span>
+            <span className="title">
+              {artifact.title}
+              {artifact.publicKey !== null && <span className="tag">Public</span>}
+            </span>
             <span title={artifact.createdBy}>{personName(artifact.createdBy)}</span>
             <time dateTime={new Date(artifact.updatedAt).toISOString()}>{timeAgo(artifact.updatedAt)}</time>
           </a>

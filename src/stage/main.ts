@@ -1,10 +1,11 @@
+import { addControls, CONTROLS } from "./controls.ts";
 import type { FromPage, ToPage } from "../bridge/messages.ts";
 
 const WIDTH = 1920;
 const HEIGHT = 1080;
 const MARGIN = 24;
 const BACK_ZONE = 0.3;
-const HAS_ITS_OWN_USE = "a, button, input, select, textarea, summary, video, audio, [contenteditable]";
+const HAS_ITS_OWN_USE = "a, button, input, select, textarea, summary, video, audio, [contenteditable], " + CONTROLS;
 
 const root = document.documentElement;
 const slides = [...document.querySelectorAll<HTMLElement>("main > .slide")];
@@ -56,7 +57,7 @@ const KEYS: Record<string, (event: KeyboardEvent) => void> = {
   "PageUp": () => show(current - 1),
   "Home": () => show(0),
   "End": () => show(slides.length - 1),
-  "Escape": () => send({ artifax: "leave" }),
+  "Escape": () => (controls === undefined ? send({ artifax: "leave" }) : controls.stop()),
 };
 
 const isUsed = ({ target }: Event) => target instanceof Element && target.closest(HAS_ITS_OWN_USE) !== null;
@@ -81,6 +82,8 @@ window.addEventListener("message", ({ source, data }: MessageEvent<ToPage>) => {
   if (data.artifax === "present") present(data.on);
   if (data.artifax === "print") window.print();
 });
+
+const controls = window.parent === window ? addControls({ present }) : undefined;
 
 fit();
 const opened = slides.findIndex(({ id }) => `#${id}` === location.hash);

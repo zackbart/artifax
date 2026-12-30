@@ -4,9 +4,10 @@ import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
 import { EditPanel } from "./edit-panel.tsx";
-import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact } from "./api.ts";
+import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact, setPublic } from "./api.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
+import { SharePanel } from "./share-panel.tsx";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
 import { Menu } from "./ui/menu.tsx";
@@ -30,6 +31,7 @@ export function Viewer({ id }: { readonly id: string }) {
   });
   const [shown, setShown] = useState<OpenArtifact>();
   const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
+  const [isSharing, setSharing] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -46,11 +48,12 @@ export function Viewer({ id }: { readonly id: string }) {
     show.stop,
   );
   const { picking, page } = comments;
+  const publicLink = latest.data?.publicLink ?? null;
 
   const showSaved = async (saved: Artifact) => {
     await client.cancelQueries({ queryKey });
     if (shown?.save !== saved.save - 1) return client.invalidateQueries({ queryKey });
-    const current = { ...shown, ...saved };
+    const current = { ...shown, ...saved, publicLink };
     client.setQueryData(queryKey, current);
     setShown(current);
   };
@@ -89,11 +92,22 @@ export function Viewer({ id }: { readonly id: string }) {
     }
   };
 
-  const present = () => {
+  const closePanels = () => {
     writing.close();
     comments.close();
+    setSharing(false);
+  };
+
+  const present = () => {
+    closePanels();
     void show.start();
   };
+
+  const setSharingOnly = (on: boolean) => {
+    closePanels();
+    setSharing(on);
+  };
+  const toggleSharing = () => setSharingOnly(!isSharing);
 
   const title = latest.data?.title;
   useEffect(() => {
@@ -127,8 +141,8 @@ export function Viewer({ id }: { readonly id: string }) {
               look="quiet"
               expanded={writing.isOpen}
               onClick={() => {
-                comments.close();
-                writing.toggle();
+                closePanels();
+                if (!writing.isOpen) writing.open();
               }}
             >
               {writing.hasUnsaved && !writing.isOpen ? "Edit (unsaved)" : "Edit"}
@@ -137,15 +151,21 @@ export function Viewer({ id }: { readonly id: string }) {
               look="quiet"
               expanded={comments.isOpen}
               onClick={() => {
-                writing.close();
-                comments.toggle();
+                closePanels();
+                if (!comments.isOpen) comments.open();
               }}
             >
               Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
             </Button>
+            {publicLink !== null && (
+              <Button look="quiet" expanded={isSharing} onClick={toggleSharing}>
+                Public
+              </Button>
+            )}
             <Menu
               label="More"
               items={[
+                { label: "Share outside the team", onChoose: () => setSharingOnly(true) },
                 { label: "Make a copy", onChoose: () => void makeCopy() },
                 ...(isDeck ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }] : []),
               ]}
@@ -190,6 +210,15 @@ export function Viewer({ id }: { readonly id: string }) {
             )}
           </div>
           {comments.isOpen && <CommentPanel comments={comments} />}
+          {isSharing && (
+            <SharePanel
+              link={publicLink}
+              onChange={async (isPublic) => {
+                await setPublic(id, isPublic);
+                await client.invalidateQueries({ queryKey });
+              }}
+            />
+          )}
           {writing.isOpen && (
             <EditPanel
               title={shown.title}

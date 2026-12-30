@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { ENTRY_PATH } from "../artifacts/entry.ts";
-import { FileNotFound, MAX_FILE_BYTES } from "../artifacts/model.ts";
+import { type Artifact, FileNotFound, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
@@ -10,6 +10,7 @@ import { OUTSIDE } from "./outside.ts";
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
 const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
 const UPLOADS = "upload";
+const PUBLIC = "p";
 
 const TYPES: Record<string, string> = {
   avif: "image/avif",
@@ -93,6 +94,7 @@ export class Content extends Context.Service<
   Content,
   {
     link(artifactId: string): Effect.Effect<string>;
+    publicLink(artifact: Pick<Artifact, "publicKey">): string | null;
     uploadLink(): Effect.Effect<string>;
     respond(request: Request): Effect.Effect<Response>;
   }
@@ -120,6 +122,9 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
   });
 
   const link = (artifactId: string) => grant(artifactId, LINK_LIFETIME_MS).pipe(Effect.map((address) => `${address}/`));
+
+  const publicLink = ({ publicKey }: Pick<Artifact, "publicKey">) =>
+    publicKey === null ? null : `${options.contentOrigin}/${PUBLIC}/${publicKey}/`;
 
   const uploadLink = () => grant(UPLOADS, UPLOAD_LINK_LIFETIME_MS);
 
@@ -149,10 +154,33 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     return { etag: `"deck-${deck.save}"`, body: deckPage(deck, texts) as BodyInit };
   });
 
+  const isDeckPart = (artifactId: string, path: string) =>
+    store.get(artifactId).pipe(
+      Effect.map((artifact) => isDeck(artifact) && deckFiles(artifact).includes(path)),
+      Effect.catchTag("ArtifactNotFound", () => Effect.succeed(false)),
+      Effect.orDie,
+    );
+
   const respond = Effect.fn("Content.respond")(function* (request: Request) {
-    const [, artifactId = "", proof = "", ...segments] = new URL(request.url).pathname.split("/");
-    if (!(yield* isGranted(artifactId, proof))) return plain(403, "This link has expired. Get a new one.");
-    if (artifactId === UPLOADS) return yield* receive(request);
+    const { origin, pathname } = new URL(request.url);
+    const [, allows = "", proof = "", ...segments] = pathname.split("/");
+    if (allows === PUBLIC) {
+      const publicId = yield* store.findPublic(proof).pipe(Effect.orDie);
+      if (publicId === undefined) return plain(404, "This link doesn't work. It may have been turned off.");
+      if (segments.length === 0) return Response.redirect(`${origin}${pathname}/`, 302);
+      return yield* respondWith(request, publicId, segments, "anyone");
+    }
+    if (!(yield* isGranted(allows, proof))) return plain(403, "This link has expired. Get a new one.");
+    if (allows === UPLOADS) return yield* receive(request);
+    return yield* respondWith(request, allows, segments, "team");
+  });
+
+  const respondWith = Effect.fnUntraced(function* (
+    request: Request,
+    artifactId: string,
+    segments: ReadonlyArray<string>,
+    reader: "team" | "anyone",
+  ) {
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Only GET is supported");
 
     const path = yield* Effect.try({
@@ -160,6 +188,10 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
       catch: () => "malformed",
     }).pipe(Effect.option);
     if (path._tag === "None") return plain(400, "The address is malformed");
+
+    if (reader === "anyone" && (yield* isDeckPart(artifactId, path.value))) {
+      return plain(404, "This is part of a deck. Open the whole deck instead.");
+    }
 
     const file = store
       .open(artifactId, path.value)
@@ -176,6 +208,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
           "content-type": type,
           etag,
           "referrer-policy": "no-referrer",
+          "x-robots-tag": "noindex",
           "x-content-type-options": "nosniff",
         });
         if (request.headers.get("if-none-match") === etag) {
@@ -183,7 +216,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         }
         if (request.method === "HEAD") return new Response(null, { headers });
         const file = new Response(body, { headers });
-        return type === HTML ? withBridge(file) : file;
+        return type === HTML && reader === "team" ? withBridge(file) : file;
       }),
       Effect.catchTags({
         ArtifactNotFound: ({ message }) => Effect.succeed(plain(404, message)),
@@ -193,5 +226,5 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     );
   });
 
-  return Content.of({ link, uploadLink, respond });
+  return Content.of({ link, publicLink, uploadLink, respond });
 });

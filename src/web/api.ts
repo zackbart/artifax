@@ -1,7 +1,7 @@
 import type { Artifact, ArtifactWithFiles, Words } from "../artifacts/model.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
 
-export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string };
+export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string; readonly publicLink: string | null };
 
 class ApiError extends Error {
   readonly status: number;
@@ -34,6 +34,9 @@ export const copyArtifact = (id: string) => send<Artifact>("POST", `${artifactPa
 
 export const renameArtifact = (id: string, title: string) =>
   send<Artifact>("PUT", `${artifactPath(id)}/title`, { title });
+
+export const setPublic = (id: string, isPublic: boolean) =>
+  send<{ readonly publicLink: string | null }>("PUT", `${artifactPath(id)}/public`, { isPublic });
 
 export const findWords = async (id: string, words: Words) =>
   (await send<{ readonly found: boolean }>("POST", `${artifactPath(id)}/words/find`, words)).found;

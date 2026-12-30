@@ -38,7 +38,12 @@ export const artifactsLayer = HttpApiBuilder.group(
       list: () => store.list().pipe(Effect.orDie),
       get: Effect.fnUntraced(
         function* ({ params }) {
-          return { ...(yield* store.get(params.id)), contentUrl: yield* content.link(params.id) };
+          const artifact = yield* store.get(params.id);
+          return {
+            ...artifact,
+            contentUrl: yield* content.link(params.id),
+            publicLink: content.publicLink(artifact),
+          };
         },
         Effect.catchTag("StorageFailure", Effect.die),
       ),
@@ -56,6 +61,11 @@ export const artifactsLayer = HttpApiBuilder.group(
         },
         Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
       ),
+      setPublic: ({ params, payload }) =>
+        store.setPublic(params.id, payload.isPublic).pipe(
+          Effect.map((artifact) => ({ publicLink: content.publicLink(artifact) })),
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
       findWords: ({ params, payload }) =>
         edits.canChange(params.id, payload).pipe(
           Effect.map((found) => ({ found })),

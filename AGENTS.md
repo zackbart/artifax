@@ -18,33 +18,35 @@ none of those can decide it.
 
 ## What enforces each rule
 
-| Rule                                                                 | Enforced by                                                                     |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| No comments; a name, type or test says it                            | `artifax/no-comments`, `tools/rules.test.ts`                                    |
-| Storage, server and browser code stay apart                          | import boundaries in `oxlint.config.ts`                                         |
-| Effect never ships to the browser                                    | the same boundaries: `src/web` may only `import type`                           |
-| SQL lives in a store                                                 | `no-restricted-properties` on `prepare`                                         |
-| Only `sweep.ts` deletes stored bytes                                 | `FileBucket` has no `delete`                                                    |
-| Saves land whole, and no file is lost or leaked                      | `test/store.model.test.ts`, random sequences and races                          |
-| The app origin never serves a page's HTML                            | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| The public address can comment, fix words, rename and copy, no more  | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
-| Fixing words by hand changes those letters and nothing else          | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
-| Words that can't be found for certain are refused, never guessed     | the same test, `verify/journeys/editing.spec.ts`                                |
-| Copies share stored files, and clean-up spares the shared ones       | `NOT_IN_A_COPY` in `store.ts`, `test/store.model.test.ts`                       |
-| Connecta says who is calling, and nobody can pretend to be an agent  | `test/identity.test.ts`, with real signed tokens                                |
-| What pages may load matches what agents are warned about             | both read `src/server/outside.ts`                                               |
-| A pin never moves to a different part that says the same thing       | `verify/journeys/pins.spec.ts`                                                  |
-| The bridge runs before a page's scripts, so none see or swap a click | `test/comments.test.ts`, `verify/journeys/choosing.spec.ts`                     |
-| Words someone hasn't sent are never lost                             | kept in `use-comments.ts`, `verify/journeys/commenting-together.spec.ts`        |
-| A page can't write a comment or read one                             | `src/web/from-page.ts` checks every message, `verify/journeys/comments.spec.ts` |
-| An artifact has one main file, so it never turns into something else | `src/artifacts/store.ts`, `test/store.test.ts`                                  |
-| One broken slide is named, not blamed on the ones after it           | `problemsInDeck`, `test/slides.test.ts`                                         |
-| A slide is always 1920 by 1080, on screen and in the PDF             | `public/slides.css`, `verify/journeys/slides.spec.ts`                           |
-| The bridge put in people's pages stays tiny                          | `src/bridge` may only `import type` from elsewhere                              |
-| Pages reach only their own files and a short library list            | `verify/journeys/locked-down.spec.ts`                                           |
-| `dev/worker.ts` skips sign-in but only answers on localhost          | its origins are built from `localhost` and `127.0.0.1`                          |
-| Only `src/web/ui` uses Base UI or bare form elements                 | import boundaries and `react/forbid-elements`                                   |
-| No real email addresses in this public repo                          | `tools/rules.test.ts`                                                           |
+| Rule                                                                  | Enforced by                                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| No comments; a name, type or test says it                             | `artifax/no-comments`, `tools/rules.test.ts`                                    |
+| Storage, server and browser code stay apart                           | import boundaries in `oxlint.config.ts`                                         |
+| Effect never ships to the browser                                     | the same boundaries: `src/web` may only `import type`                           |
+| SQL lives in a store                                                  | `no-restricted-properties` on `prepare`                                         |
+| Only `sweep.ts` deletes stored bytes                                  | `FileBucket` has no `delete`                                                    |
+| Saves land whole, and no file is lost or leaked                       | `test/store.model.test.ts`, random sequences and races                          |
+| The app origin never serves a page's HTML                             | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
+| The signed-in address can comment, fix words, rename, copy and share  | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| Outsiders open only what has a public link, and off means off at once | `findPublic` runs on every visit, `test/public-links.test.ts`                   |
+| Agents can't make anything public                                     | no tool takes it, `test/public-links.test.ts`                                   |
+| Fixing words by hand changes those letters and nothing else           | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
+| Words that can't be found for certain are refused, never guessed      | the same test, `verify/journeys/editing.spec.ts`                                |
+| Copies share stored files, and clean-up spares the shared ones        | `NOT_IN_A_COPY` in `store.ts`, `test/store.model.test.ts`                       |
+| Connecta says who is calling, and nobody can pretend to be an agent   | `test/identity.test.ts`, with real signed tokens                                |
+| What pages may load matches what agents are warned about              | both read `src/server/outside.ts`                                               |
+| A pin never moves to a different part that says the same thing        | `verify/journeys/pins.spec.ts`                                                  |
+| The bridge runs before a page's scripts, so none see or swap a click  | `test/comments.test.ts`, `verify/journeys/choosing.spec.ts`                     |
+| Words someone hasn't sent are never lost                              | kept in `use-comments.ts`, `verify/journeys/commenting-together.spec.ts`        |
+| A page can't write a comment or read one                              | `src/web/from-page.ts` checks every message, `verify/journeys/comments.spec.ts` |
+| An artifact has one main file, so it never turns into something else  | `src/artifacts/store.ts`, `test/store.test.ts`                                  |
+| One broken slide is named, not blamed on the ones after it            | `problemsInDeck`, `test/slides.test.ts`                                         |
+| A slide is always 1920 by 1080, on screen and in the PDF              | `public/slides.css`, `verify/journeys/slides.spec.ts`                           |
+| The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
+| Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
+| `dev/worker.ts` skips sign-in but only answers on localhost           | its origins are built from `localhost` and `127.0.0.1`                          |
+| Only `src/web/ui` uses Base UI or bare form elements                  | import boundaries and `react/forbid-elements`                                   |
+| No real email addresses in this public repo                           | `tools/rules.test.ts`                                                           |
 
 ## Judgment calls
 
@@ -56,6 +58,8 @@ none of those can decide it.
   `src/stage` and `src/server/deck.ts`.
 - People fix words, agents do the rest. Hand edits go through the same save as an agent's, so neither can overwrite the other.
 - A template is just an artifact you copy. Don't add a separate kind.
+- Someone with a public link sees the page and nothing of artifax: no names, comments or bridge. Slides add their own two
+  buttons, because nothing else could present them.
 - There is no version history, on purpose.
 - Tool descriptions and errors in `src/server/agent.ts` and `model.ts` are the only manual an agent gets. Say what to do next.
 - Connecta decides who may use artifax through it. artifax only checks who they are.

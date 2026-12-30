@@ -131,11 +131,7 @@ export const useComments = (
     unsentIn,
     draftWords: unsentIn(DRAFT),
     select,
-    toggle: () => {
-      setOpen(!isOpen);
-      setPicking(false);
-      setSelected(undefined);
-    },
+    open: () => setOpen(true),
     close: () => {
       setOpen(false);
       setPicking(false);

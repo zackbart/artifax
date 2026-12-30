@@ -53,10 +53,7 @@ export const useWriting = (id: string, frame: RefObject<HTMLIFrameElement | null
     chosen,
     outlined: isOpen && !paused ? hovered : null,
     canChoose: !page.silent,
-    toggle: () => {
-      if (isOpen && !hasUnsaved) letGo(false);
-      setOpen(!isOpen);
-    },
+    open: () => setOpen(true),
     close: () => {
       if (!hasUnsaved) letGo(false);
       setOpen(false);

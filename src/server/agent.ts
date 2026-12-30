@@ -21,7 +21,7 @@ import { problemsIn } from "./problems.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
-const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file is ${ENTRY_PATH} for a page, or ${DECK_PATH} for slides. Everyone on the team can open and change every artifact; nobody outside can.
+const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file is ${ENTRY_PATH} for a page, or ${DECK_PATH} for slides. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
 After creating or updating one, fix anything listed in problems, then give the person its link.`;
 
@@ -46,6 +46,9 @@ const Summary = Schema.Struct({
   createdAt: Schema.String,
   updatedBy: Schema.String,
   updatedAt: Schema.String,
+  publicLink: Schema.optionalKey(Schema.String).annotate({
+    description: "Anyone with this link can see the artifact, including people outside the team",
+  }),
 });
 
 const Saved = Schema.Struct({
@@ -215,6 +218,8 @@ const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
   })),
 });
 
+const withPublicLink = (publicLink: string | null) => (publicLink === null ? {} : { publicLink });
+
 const isPage = (path: string) => /\.html?$/i.test(path);
 
 const handlers = (appOrigin: string) =>
@@ -233,6 +238,7 @@ const handlers = (appOrigin: string) =>
         createdAt: new Date(artifact.createdAt).toISOString(),
         updatedBy: authorLabel(artifact.updatedBy),
         updatedAt: new Date(artifact.updatedAt).toISOString(),
+        ...withPublicLink(content.publicLink(artifact)),
       });
 
       const receive = (files: ReadonlyArray<typeof IncomingFile.Type>) =>
