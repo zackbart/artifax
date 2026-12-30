@@ -1,3 +1,4 @@
+import type { Words } from "../artifacts/model.ts";
 import type { Anchor } from "../comments/model.ts";
 
 export interface Rect {
@@ -22,6 +23,9 @@ export interface Place {
 export type ToPage =
   | { readonly artifax: "watch"; readonly watched: ReadonlyArray<Watched> }
   | { readonly artifax: "pick"; readonly on: boolean }
+  | { readonly artifax: "write"; readonly on: boolean }
+  | { readonly artifax: "attempt"; readonly text: string }
+  | { readonly artifax: "letGo"; readonly keep: boolean }
   | { readonly artifax: "hello" }
   | { readonly artifax: "present"; readonly on: boolean }
   | { readonly artifax: "print" }
@@ -35,4 +39,5 @@ export type FromPage =
   | { readonly artifax: "places"; readonly places: ReadonlyArray<Place> }
   | { readonly artifax: "hover"; readonly rect: Rect | null }
   | { readonly artifax: "picked"; readonly anchor: Anchor }
+  | { readonly artifax: "chosen"; readonly words: Words; readonly shown: string }
   | { readonly artifax: "cancelled" };

@@ -1,5 +1,6 @@
 import type { Rect } from "../bridge/messages.ts";
 import type { Thread } from "../comments/model.ts";
+import { Outline } from "./ui/outline.tsx";
 import { Pin } from "./ui/pin.tsx";
 import type { LivePage } from "./use-page.ts";
 
@@ -30,15 +31,6 @@ const placed = (threads: ReadonlyArray<Thread>, page: LivePage) => {
     return [{ thread, number: index + 1, x, y }];
   });
 };
-
-function Outline({ rect }: { readonly rect: Rect }) {
-  return (
-    <div
-      className="outline"
-      style={{ transform: `translate(${rect.x}px, ${rect.y}px)`, width: rect.width, height: rect.height }}
-    />
-  );
-}
 
 export function Pins({ page, threads, selected, outlined, onSelect }: PinsProps) {
   const target = page.hovered ?? (outlined === undefined ? undefined : page.places?.get(outlined)?.rect);

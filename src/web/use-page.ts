@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import type { Place, Rect, ToPage, Watched } from "../bridge/messages.ts";
+import type { FromPage, Place, Rect, ToPage, Watched } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
 import { readFromPage } from "./from-page.ts";
 
@@ -23,6 +23,7 @@ interface PageOptions {
 export interface LivePage {
   readonly path: string | undefined;
   readonly silent: boolean;
+  readonly times: number;
   readonly holds: (path: string) => boolean;
   readonly slide: RefObject<string>;
   readonly places: ReadonlyMap<string, Place> | undefined;
@@ -35,6 +36,20 @@ type Frame = RefObject<HTMLIFrameElement | null>;
 
 export const tellPage = (frame: Frame, message: ToPage) => frame.current?.contentWindow?.postMessage(message, "*");
 
+export const useFromPage = (frame: Frame, act: (message: FromPage) => void) => {
+  const hear = useEffectEvent((event: MessageEvent<unknown>) => {
+    if (event.source === null || event.source !== frame.current?.contentWindow) return;
+    const message = readFromPage(event.data);
+    if (message !== undefined) act(message);
+  });
+
+  useEffect(() => {
+    const listener = (event: MessageEvent<unknown>) => hear(event);
+    window.addEventListener("message", listener);
+    return () => window.removeEventListener("message", listener);
+  }, []);
+};
+
 export const usePage = (frame: Frame, options: PageOptions): LivePage => {
   const { watched, picking } = options;
   const [opened, setOpened] = useState<Opened>({ path: undefined, parts: [], silent: false, times: 0 });
@@ -45,27 +60,19 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
 
   const tell = useCallback((message: ToPage) => tellPage(frame, message), [frame]);
 
-  const hear = useEffectEvent((event: MessageEvent<unknown>) => {
-    if (event.source === null || event.source !== frame.current?.contentWindow) return;
-    const message = readFromPage(event.data);
-    if (message !== undefined) isThere.current = true;
-    if (message?.artifax === "ready") {
+  useFromPage(frame, (message) => {
+    isThere.current = true;
+    if (message.artifax === "ready") {
       setPlaces(undefined);
       setOpened(({ times }) => ({ path: message.page, parts: message.parts, silent: false, times: times + 1 }));
     }
-    if (message?.artifax === "places") setPlaces(new Map(message.places.map((place) => [place.id, place])));
-    if (message?.artifax === "at") slide.current = `#${message.slide}`;
-    if (message?.artifax === "leave") options.onLeave();
-    if (message?.artifax === "hover") setHovered(message.rect);
-    if (message?.artifax === "picked" && picking) options.onPicked(message.anchor);
-    if (message?.artifax === "cancelled" && picking) options.onCancelled();
+    if (message.artifax === "places") setPlaces(new Map(message.places.map((place) => [place.id, place])));
+    if (message.artifax === "at") slide.current = `#${message.slide}`;
+    if (message.artifax === "leave") options.onLeave();
+    if (message.artifax === "hover") setHovered(message.rect);
+    if (message.artifax === "picked" && picking) options.onPicked(message.anchor);
+    if (message.artifax === "cancelled" && picking) options.onCancelled();
   });
-
-  useEffect(() => {
-    const listener = (event: MessageEvent<unknown>) => hear(event);
-    window.addEventListener("message", listener);
-    return () => window.removeEventListener("message", listener);
-  }, []);
 
   useEffect(() => tell({ artifax: "watch", watched }), [tell, watched, opened]);
   useEffect(() => tell({ artifax: "pick", on: picking }), [tell, picking, opened]);
@@ -87,6 +94,7 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
   return {
     path: opened.path,
     silent: opened.silent,
+    times: opened.times,
     holds,
     slide,
     places,

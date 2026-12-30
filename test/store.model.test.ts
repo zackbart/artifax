@@ -6,10 +6,15 @@ import { expect, test } from "vitest";
 import { ArtifactStore, type FileChange } from "../src/artifacts/store.ts";
 import { sweepExpiredFiles } from "../src/artifacts/sweep.ts";
 
+interface Stored {
+  readonly text: string;
+  readonly key: string;
+}
+
 interface ExpectedArtifact {
   readonly id: string;
   readonly save: number;
-  readonly files: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, Stored>;
 }
 
 const path = fc.constantFrom("a.css", "b.js", "img/c.png");
@@ -42,6 +47,7 @@ const step = fc.oneof(
   { weight: 2, arbitrary: fc.record({ do: fc.constant("reuse" as const), which }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("create" as const), files: bodies }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("abandon" as const), body }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constant("copy" as const), which }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("delete" as const), which }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("wait" as const), time: pause }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("sweep" as const) }) },
@@ -54,6 +60,9 @@ const HOUR_MS = 60 * 60 * 1000;
 const WAITS = { "0 millis": 0, "4 minutes": 240_000, "59 minutes": 3_540_000, "61 minutes": 3_660_000 };
 const sweep = sweepExpiredFiles(env.DB, env.FILES);
 const storedCount = Effect.promise(async () => (await env.FILES.list()).objects.length);
+
+const stored = (files: Record<string, string>, uploads: ReadonlyArray<FileChange>) =>
+  new Map(uploads.map(({ path: filePath, upload: key }) => [filePath, { text: files[filePath]!, key }]));
 
 const emptyStorage = Effect.promise(async () => {
   await env.DB.batch(["files", "artifacts", "blobs"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
@@ -83,13 +92,20 @@ const play = (steps: ReadonlyArray<Step>) =>
       if (next.do === "abandon") return void (yield* upload({ "index.html": next.body }));
       if (next.do === "create") {
         const files = { "index.html": "start", ...next.files };
-        const { id, save } = yield* store.create({ title: "Page", files: yield* upload(files), by });
-        expected.set(id, { id, save, files: new Map(Object.entries(files)) });
+        const uploads = yield* upload(files);
+        const { id, save } = yield* store.create({ title: "Page", files: uploads, by });
+        expected.set(id, { id, save, files: stored(files, uploads) });
         return;
       }
 
       const target = pick(next.which);
       if (target === undefined) return;
+
+      if (next.do === "copy") {
+        const { id, save } = yield* store.copy({ id: target.id, by });
+        expected.set(id, { id, save, files: target.files });
+        return;
+      }
 
       if (next.do === "delete") {
         yield* store.remove(target.id);
@@ -112,8 +128,11 @@ const play = (steps: ReadonlyArray<Step>) =>
           next.entries,
           (entry) =>
             upload({ "index.html": entry }).pipe(
-              Effect.flatMap((files) => store.save({ id: target.id, basedOn: target.save, files, remove: [], by })),
-              Effect.as([entry]),
+              Effect.flatMap((files) =>
+                store
+                  .save({ id: target.id, basedOn: target.save, files, remove: [], by })
+                  .pipe(Effect.as([{ text: entry, key: files[0]!.upload }])),
+              ),
               Effect.catchTag("SaveConflict", () => Effect.succeed([])),
               Effect.tap(sweep),
             ),
@@ -142,7 +161,7 @@ const play = (steps: ReadonlyArray<Step>) =>
       usedUploads.push(...files);
       const after = new Map(target.files);
       for (const removed of remove) after.delete(removed);
-      for (const [filePath, text] of Object.entries(next.files)) after.set(filePath, text);
+      for (const [filePath, file] of stored(next.files, files)) after.set(filePath, file);
       expected.set(target.id, { ...target, save: target.save + 1, files: after });
     });
 
@@ -153,7 +172,7 @@ const play = (steps: ReadonlyArray<Step>) =>
         const actual = yield* store.get(artifact.id);
         expect(actual.save).toBe(artifact.save);
         expect(actual.files.map((file) => file.path)).toEqual([...artifact.files.keys()].sort());
-        for (const [filePath, text] of artifact.files) {
+        for (const [filePath, { text }] of artifact.files) {
           const { object } = yield* store.open(artifact.id, filePath);
           expect(yield* Effect.promise(() => object.text())).toBe(text);
         }
@@ -167,8 +186,8 @@ const play = (steps: ReadonlyArray<Step>) =>
     yield* TestClock.adjust("2 hours");
     yield* sweep;
     yield* checkEveryPage;
-    const live = [...expected.values()].reduce((count, artifact) => count + artifact.files.size, 0);
-    expect(yield* storedCount).toBe(live);
+    const live = new Set([...expected.values()].flatMap(({ files }) => [...files.values()].map(({ key }) => key)));
+    expect(yield* storedCount).toBe(live.size);
   });
 
 test("any sequence of saves, races, deletes and sweeps keeps exactly the files each page should have", async () => {

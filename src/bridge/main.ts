@@ -2,6 +2,7 @@ import { type Found, partsOf, readPage, stillThere } from "./anchor.ts";
 import type { FromPage, ToPage, Watched } from "./messages.ts";
 import { startPicking } from "./picking.ts";
 import { bringIntoView, isHidden, visiblePart } from "./visible.ts";
+import { startWriting } from "./writing.ts";
 
 const ENTRY_PATH = "index.html";
 const LOOK_AGAIN_AFTER_MS = 250;
@@ -17,7 +18,8 @@ let nextLook: number | undefined;
 const found = new Map<string, Found>();
 
 const send = (message: FromPage) => window.parent.postMessage(message, "*");
-const pick = startPicking(page, send);
+const writing = startWriting(page, send);
+const { pick, write } = startPicking(page, send, writing);
 
 const lookFor = (lost: ReadonlyArray<Watched>) => {
   const start = performance.now();
@@ -43,6 +45,11 @@ const lookWhenItCan = (lost: ReadonlyArray<Watched>) => {
 const report = () => {
   waiting = false;
   if (document.body === null) return;
+  writing.follow();
+  if (watched.length > 0) reportPlaces();
+};
+
+const reportPlaces = () => {
   const lost = watched.filter(({ id, anchor }) => {
     const place = found.get(id);
     return place === undefined || !stillThere(place, anchor);
@@ -61,7 +68,7 @@ const report = () => {
 };
 
 const reportSoon = () => {
-  if (waiting || watched.length === 0) return;
+  if (waiting || (watched.length === 0 && !writing.isHolding())) return;
   waiting = true;
   requestAnimationFrame(report);
 };
@@ -73,7 +80,7 @@ const watch = (all: ReadonlyArray<Watched>) => {
   for (const id of found.keys()) if (!ids.has(id)) found.delete(id);
   lastPlaces = "";
   mayLookAt = 0;
-  report();
+  if (document.body !== null) reportPlaces();
 };
 
 window.addEventListener("message", ({ source, data }: MessageEvent<ToPage>) => {
@@ -81,6 +88,9 @@ window.addEventListener("message", ({ source, data }: MessageEvent<ToPage>) => {
   if (data.artifax === "hello") send({ artifax: "here" });
   if (data.artifax === "watch") watch(data.watched);
   if (data.artifax === "pick") pick(data.on);
+  if (data.artifax === "write") write(data.on);
+  if (data.artifax === "attempt") writing.attempt(data.text);
+  if (data.artifax === "letGo") writing.letGo(data.keep);
   if (data.artifax === "reveal") {
     const place = found.get(data.id);
     if (place !== undefined) bringIntoView(place.target);

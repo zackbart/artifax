@@ -16,7 +16,8 @@ export const FilePath = Schema.String.check(
   ),
 );
 
-export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200));
+export const LONGEST_TITLE = 200;
+export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(LONGEST_TITLE));
 
 export const ArtifactFile = Schema.Struct({ path: Schema.String, size: Schema.Int });
 export type ArtifactFile = typeof ArtifactFile.Type;
@@ -34,6 +35,16 @@ export type Artifact = typeof Artifact.Type;
 
 export const ArtifactWithFiles = Schema.Struct({ ...Artifact.fields, files: Schema.Array(ArtifactFile) });
 export type ArtifactWithFiles = typeof ArtifactWithFiles.Type;
+
+const Count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100_000 }));
+
+export const Words = Schema.Struct({
+  page: Schema.String,
+  words: Schema.String,
+  nth: Count,
+  of: Count,
+});
+export type Words = typeof Words.Type;
 
 const ChangedFile = Schema.Struct({ path: Schema.String, removed: Schema.Boolean });
 
@@ -68,7 +79,13 @@ export class SaveConflict extends Schema.TaggedError<SaveConflict>()("SaveConfli
   }
 }
 
-export class InvalidSave extends Schema.TaggedError<InvalidSave>()("InvalidSave", { message: Schema.String }) {}
+export class InvalidSave extends Schema.TaggedError<InvalidSave>()(
+  "InvalidSave",
+  { message: Schema.String },
+  { httpApiStatus: 400 },
+) {}
+
+export class WordsNotFound extends Schema.TaggedError<WordsNotFound>()("WordsNotFound", {}, { httpApiStatus: 409 }) {}
 
 export class UploadExpired extends Schema.TaggedError<UploadExpired>()("UploadExpired", {}) {
   override get message() {

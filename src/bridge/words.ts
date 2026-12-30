@@ -18,7 +18,7 @@ export const withoutSpaces = (text: string) => text.replaceAll(/\s+/g, "");
 const tidy = (text: string) => text.replaceAll(/\s+/g, " ").trim();
 const cut = (text: string, start: number, end: number) => text.slice(start, end).replaceAll(/^\p{Cs}|\p{Cs}$/gu, "");
 
-const textNodes = function* (root: Node) {
+export const textNodes = function* (root: Node) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     if (node instanceof Text && node.parentElement?.closest(NOT_SHOWN) === null) yield node;

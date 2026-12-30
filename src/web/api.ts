@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactWithFiles } from "../artifacts/model.ts";
+import type { Artifact, ArtifactWithFiles, Words } from "../artifacts/model.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
 
 export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string };
@@ -29,6 +29,17 @@ export const listArtifacts = (signal: AbortSignal) => call<ReadonlyArray<Artifac
 export const getMe = (signal: AbortSignal) => call<{ readonly author: string }>("/me", { signal });
 
 export const getArtifact = (id: string, signal: AbortSignal) => call<OpenArtifact>(artifactPath(id), { signal });
+
+export const copyArtifact = (id: string) => send<Artifact>("POST", `${artifactPath(id)}/copy`, {});
+
+export const renameArtifact = (id: string, title: string) =>
+  send<Artifact>("PUT", `${artifactPath(id)}/title`, { title });
+
+export const findWords = async (id: string, words: Words) =>
+  (await send<{ readonly found: boolean }>("POST", `${artifactPath(id)}/words/find`, words)).found;
+
+export const changeWords = (id: string, change: Words & { readonly to: string }) =>
+  send<Artifact>("PUT", `${artifactPath(id)}/words`, change);
 
 export const listThreads = (id: string, signal: AbortSignal) =>
   call<ReadonlyArray<Thread>>(`${artifactPath(id)}/threads`, { signal });

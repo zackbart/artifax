@@ -136,6 +136,11 @@ export const useComments = (
       setPicking(false);
       setSelected(undefined);
     },
+    close: () => {
+      setOpen(false);
+      setPicking(false);
+      setSelected(undefined);
+    },
     startPicking: () => {
       setDraft(undefined);
       setPicking(true);

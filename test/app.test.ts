@@ -96,7 +96,7 @@ test("the API needs sign-in, and a page can't call it", async () => {
   expect((await get(`/artifacts/${id}`, { origin: APP })).status).toBe(200);
 });
 
-test("the public address has no way to change a page", async () => {
+test("the public address can't create, delete or act as an agent", async () => {
   const { id } = await create();
   const attempts = [
     ["DELETE", `/api/artifacts/${id}`],
@@ -123,6 +123,7 @@ test("an agent finds every action described, and only reading is marked safe", a
   const destructive = tools.filter((tool) => tool.annotations?.destructiveHint !== false).map((tool) => tool.name);
   expect(client.getInstructions()).toContain("artifax keeps web pages");
   expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+    "copy_artifact",
     "create_artifact",
     "create_upload_link",
     "delete_artifact",

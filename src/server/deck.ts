@@ -53,7 +53,7 @@ const FILE_MARK = "data-artifax-file";
 const composed = (title: string, hasStyle: boolean, slides: ReadonlyArray<readonly [name: string, html: string]>) => {
   const sections = slides.map(
     ([name, html], index) =>
-      `<section class="slide" id="${name}" ${FILE_MARK}="${fileOf(name)}" aria-label="Slide ${index + 1}">\n${html}\n</section>`,
+      `<section class="slide" id="${name}" ${FILE_MARK}="${fileOf(name)}" aria-label="Slide ${index + 1}">${html}</section>`,
   );
   const body =
     sections.length === 0 ? '<p class="artifax-empty">This deck has no slides yet.</p>' : sections.join("\n");

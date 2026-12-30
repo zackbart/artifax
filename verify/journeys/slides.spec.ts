@@ -77,7 +77,8 @@ test("slides print one to a page at full size", async ({ page, agent, request })
   await pageContent(page)
     .locator("body")
     .evaluate(() => (window.print = () => document.body.append("asked to print")));
-  await page.getByRole("button", { name: "PDF" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Save as PDF" }).click();
   await expect(pageContent(page).getByText("asked to print")).toBeAttached();
 
   const artifact = (await (await request.get(`/api/artifacts/${id}`)).json()) as { contentUrl: string };
@@ -117,7 +118,9 @@ test("slides can't be presented or printed until they've loaded", async ({ page,
   await page.goto(`/a/${id}`);
   await expect.poll(() => arrive.length).toBe(1);
   await expect(page.getByRole("button", { name: "Present" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "PDF" })).toBeDisabled();
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("menuitem", { name: "Save as PDF" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   await arrive[0]!();
   await page.getByRole("button", { name: "Present" }).click();
   await expect(pageContent(page).locator("#plan")).toBeHidden();

@@ -5,6 +5,7 @@ import { Api, ForeignOrigin, NotSignedIn, SignedIn, SignInUnavailable, Viewer } 
 import { ArtifactStore } from "../artifacts/store.ts";
 import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
+import { handEdits } from "./hand-edits.ts";
 import type { Identify } from "./identity.ts";
 
 export const signedInLayer = (options: { readonly appOrigin: string; readonly identify: Identify }) =>
@@ -30,6 +31,7 @@ export const artifactsLayer = HttpApiBuilder.group(
     const store = yield* ArtifactStore;
     const content = yield* Content;
     const comments = yield* CommentStore;
+    const edits = handEdits(store);
 
     return handlers.handleAll({
       me: () => Viewer.pipe(Effect.map(({ author }) => ({ author }))),
@@ -39,6 +41,32 @@ export const artifactsLayer = HttpApiBuilder.group(
           return { ...(yield* store.get(params.id)), contentUrl: yield* content.link(params.id) };
         },
         Effect.catchTag("StorageFailure", Effect.die),
+      ),
+      copy: Effect.fnUntraced(
+        function* ({ params }) {
+          const { author } = yield* Viewer;
+          return yield* store.copy({ id: params.id, by: author });
+        },
+        Effect.catchTags({ StorageFailure: Effect.die, InvalidSave: Effect.die }),
+      ),
+      rename: Effect.fnUntraced(
+        function* ({ params, payload }) {
+          const { author } = yield* Viewer;
+          return yield* edits.rename(params.id, payload.title, author);
+        },
+        Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
+      ),
+      findWords: ({ params, payload }) =>
+        edits.canChange(params.id, payload).pipe(
+          Effect.map((found) => ({ found })),
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
+      changeWords: Effect.fnUntraced(
+        function* ({ params, payload: { to, ...words } }) {
+          const { author } = yield* Viewer;
+          return yield* edits.changeWords(params.id, words, to, author);
+        },
+        Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
       ),
       threads: ({ params }) => comments.list(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       startThread: Effect.fnUntraced(

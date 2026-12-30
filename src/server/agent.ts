@@ -87,10 +87,21 @@ const ReadArtifact = Tool.make("read_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const CreateArtifact = Tool.make("create_artifact", {
-  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. ${ENTRY_PATH} is a page's main file. ${FILES} ${SLIDES}`,
+  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. ${ENTRY_PATH} is a page's main file. ${FILES} ${SLIDES}`,
   parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
   success: Saved,
   failure: Schema.Union([InvalidSave, UploadExpired]),
+  dependencies: [Viewer],
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, false);
+
+const CopyArtifact = Tool.make("copy_artifact", {
+  description:
+    "Start a new artifact from an existing one, such as a deck the team reuses. The copy gets its own link and all the files, but no comments, and the original stays as it is. Then read the copy and use update_artifact to change what's different.",
+  parameters: Schema.Struct({ id: Id, title: Schema.String.annotate({ description: "The copy's own title" }) }),
+  success: Summary,
+  failure: Schema.Union([ArtifactNotFound, InvalidSave]),
   dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, false)
@@ -177,6 +188,7 @@ const Tools = Toolkit.make(
   ListArtifacts,
   ReadArtifact,
   CreateArtifact,
+  CopyArtifact,
   UpdateArtifact,
   DeleteArtifact,
   CreateUploadLink,
@@ -301,6 +313,13 @@ const handlers = (appOrigin: string) =>
             const { author } = yield* Viewer;
             const artifact = yield* store.create({ title, files: yield* receive(files), by: author });
             return yield* saved(artifact, files);
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
+        copy_artifact: Effect.fnUntraced(
+          function* ({ id, title }) {
+            const { author } = yield* Viewer;
+            return summary(yield* store.copy({ id, title, by: author }));
           },
           Effect.catchTag("StorageFailure", Effect.die),
         ),

@@ -38,6 +38,7 @@ export const usePresenting = (stage: RefObject<HTMLElement | null>, frame: RefOb
     needsAWayOut: presenting && !fills,
     start: async () => {
       setPresenting(true);
+      frame.current?.focus();
       setFills(await fillScreen(stage.current));
       frame.current?.focus();
     },

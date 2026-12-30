@@ -1,6 +1,7 @@
 import { describePart, describeWords } from "./anchor.ts";
 import type { FromPage } from "./messages.ts";
 import { visiblePart } from "./visible.ts";
+import type { Writing } from "./writing.ts";
 
 const KEPT_FROM_THE_PAGE = [
   "pointerdown",
@@ -21,10 +22,11 @@ const LOOK = `
 a { user-select: text !important; }
 iframe { pointer-events: none !important; }`;
 
-export const startPicking = (page: string, send: (message: FromPage) => void) => {
+export const startPicking = (page: string, send: (message: FromPage) => void, writing: Writing) => {
   const look = new CSSStyleSheet();
   look.replaceSync(LOOK);
   let picking = false;
+  let choosingWords = false;
 
   const pickSelection = () => {
     const selection = getSelection();
@@ -40,7 +42,7 @@ export const startPicking = (page: string, send: (message: FromPage) => void) =>
     window.addEventListener(
       name,
       (event) => {
-        if (!picking) return;
+        if (!picking && !choosingWords) return;
         event.stopImmediatePropagation();
         act(event);
       },
@@ -54,19 +56,26 @@ export const startPicking = (page: string, send: (message: FromPage) => void) =>
     if (target instanceof Element) send({ artifax: "picked", anchor: describePart(page, target) });
   };
 
+  const pickAt = (event: MouseEvent) => {
+    if (choosingWords) writing.choose(event);
+    else if (!pickSelection()) pickPart(event);
+  };
+
   for (const name of KEPT_FROM_THE_PAGE) {
     whilePicking(name as "pointerdown", (event) => {
       if (event.cancelable && (event.type === "dragstart" || isOn(event, CONTROLS))) event.preventDefault();
+      if (choosingWords && event.type === "pointermove") writing.point(event);
     });
   }
   whilePicking("pointerup", (event) => {
-    if (isOn(event, ":disabled")) pickPart(event);
+    if (isOn(event, ":disabled")) pickAt(event);
   });
   whilePicking("click", (event) => {
     event.preventDefault();
-    if (!pickSelection()) pickPart(event);
+    pickAt(event);
   });
   whilePicking("pointerover", ({ target }) => {
+    if (choosingWords) return;
     send({ artifax: "hover", rect: target instanceof Element ? visiblePart(target) : null });
   });
   whilePicking("pointerout", ({ relatedTarget }) => {
@@ -76,9 +85,19 @@ export const startPicking = (page: string, send: (message: FromPage) => void) =>
     if (key === "Escape") send({ artifax: "cancelled" });
   });
 
-  return (on: boolean) => {
-    picking = on && !pickSelection();
+  const dress = () => {
     const others = document.adoptedStyleSheets.filter((sheet) => sheet !== look);
-    document.adoptedStyleSheets = picking ? [...others, look] : others;
+    document.adoptedStyleSheets = picking || choosingWords ? [...others, look] : others;
+  };
+
+  return {
+    pick: (on: boolean) => {
+      picking = on && !pickSelection();
+      dress();
+    },
+    write: (on: boolean) => {
+      choosingWords = on;
+      dress();
+    },
   };
 };

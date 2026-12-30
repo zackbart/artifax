@@ -23,7 +23,7 @@ export function CommentPanel({ comments }: { readonly comments: Comments }) {
   );
 
   return (
-    <aside className="comments" aria-label="Comments" data-picking={comments.picking}>
+    <aside className="panel" aria-label="Comments" data-picking={comments.picking}>
       <div className="start" aria-live="polite">
         {comments.picking ? (
           <>

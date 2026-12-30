@@ -1,28 +1,36 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
+import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
-import { getArtifact, isGone, type OpenArtifact } from "./api.ts";
+import { EditPanel } from "./edit-panel.tsx";
+import { copyArtifact, getArtifact, isGone, type OpenArtifact, renameArtifact } from "./api.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
 import { timeAgo } from "./time.ts";
 import { Button } from "./ui/button.tsx";
+import { Menu } from "./ui/menu.tsx";
+import { Outline } from "./ui/outline.tsx";
 import { Wordmark } from "./ui/wordmark.tsx";
 import { addressOf, useComments } from "./use-comments.ts";
 import { usePresenting } from "./use-presenting.ts";
+import { useWriting } from "./use-writing.ts";
 
 const DECK_PATH = "deck.json";
 const CHECK_EVERY_MS = 4_000;
 
 export function Viewer({ id }: { readonly id: string }) {
+  const client = useQueryClient();
+  const queryKey = ["artifact", id];
   const latest = useQuery({
-    queryKey: ["artifact", id],
+    queryKey,
     queryFn: ({ signal }) => getArtifact(id, signal),
     refetchInterval: (query) => (isGone(query.state.error) ? false : CHECK_EVERY_MS),
     retry: (failures, error) => !isGone(error) && failures < 2,
   });
   const [shown, setShown] = useState<OpenArtifact>();
-  const [address, setAddress] = useState<string>();
+  const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
+  const [copyFailed, setCopyFailed] = useState(false);
   const [inUse, setInUse] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -38,27 +46,54 @@ export function Viewer({ id }: { readonly id: string }) {
     show.stop,
   );
   const { picking, page } = comments;
+
+  const showSaved = async (saved: Artifact) => {
+    await client.cancelQueries({ queryKey });
+    if (shown?.save !== saved.save - 1) return client.invalidateQueries({ queryKey });
+    const current = { ...shown, ...saved };
+    client.setQueryData(queryKey, current);
+    setShown(current);
+  };
+  const writing = useWriting(id, frame, { page, paused: show.presenting, onSaved: showSaved });
   const isDeck = shown?.files.some(({ path }) => path === DECK_PATH) ?? false;
-  const isBusy = (inUse && !isDeck) || show.presenting || picking || comments.draft !== undefined;
+  const isBusy = (inUse && !isDeck) || show.presenting || picking || comments.draft !== undefined || writing.isWriting;
 
   const open = (artifact: OpenArtifact) => {
     const isStillSaved = artifact.files.some(({ path }) => path === page.path);
     setShown(artifact);
-    setAddress(
-      page.path !== undefined && isStillSaved
-        ? addressOf(artifact, page.path)
-        : artifact.contentUrl + page.slide.current,
-    );
+    setLoaded({
+      save: artifact.save,
+      address:
+        page.path !== undefined && isStillSaved
+          ? addressOf(artifact, page.path)
+          : artifact.contentUrl + page.slide.current,
+    });
   };
-  if (latest.data !== undefined && latest.data.save !== shown?.save && !isBusy) open(latest.data);
+  if (latest.data !== undefined && latest.data.save > (shown?.save ?? 0) && !isBusy) open(latest.data);
 
   useEffect(() => {
     const noticeFocus = () => {
-      if (document.activeElement === frame.current && !picking) setInUse(true);
+      if (document.activeElement === frame.current && !picking && !writing.isOpen) setInUse(true);
     };
     window.addEventListener("blur", noticeFocus);
     return () => window.removeEventListener("blur", noticeFocus);
-  }, [picking]);
+  }, [picking, writing.isOpen]);
+
+  const makeCopy = async () => {
+    setCopyFailed(false);
+    try {
+      const copy = await copyArtifact(id);
+      window.location.assign(`/a/${copy.id}`);
+    } catch {
+      setCopyFailed(true);
+    }
+  };
+
+  const present = () => {
+    writing.close();
+    comments.close();
+    void show.start();
+  };
 
   const title = latest.data?.title;
   useEffect(() => {
@@ -66,7 +101,7 @@ export function Viewer({ id }: { readonly id: string }) {
   }, [title]);
 
   const gone = isGone(latest.error);
-  const newer = !gone && shown !== undefined && latest.data !== undefined && latest.data.save !== shown.save;
+  const newer = !gone && shown !== undefined && latest.data !== undefined && latest.data.save > shown.save;
 
   return (
     <div className="viewer">
@@ -80,20 +115,42 @@ export function Viewer({ id }: { readonly id: string }) {
             latest.data !== undefined && !gone && <History artifact={latest.data} />
           )}
         </output>
+        {copyFailed && <p role="alert">The copy didn't work. Try again.</p>}
         {isDeck && !gone && (
-          <div className="deck-actions">
-            <Button look="quiet" disabled={page.path === undefined} onClick={show.print}>
-              PDF
-            </Button>
-            <Button look="quiet" disabled={page.path === undefined} onClick={() => void show.start()}>
-              Present
-            </Button>
-          </div>
+          <Button look="quiet" disabled={page.path === undefined} onClick={present}>
+            Present
+          </Button>
         )}
         {shown !== undefined && !gone && (
-          <Button look="quiet" expanded={comments.isOpen} onClick={comments.toggle}>
-            Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
-          </Button>
+          <>
+            <Button
+              look="quiet"
+              expanded={writing.isOpen}
+              onClick={() => {
+                comments.close();
+                writing.toggle();
+              }}
+            >
+              {writing.hasUnsaved && !writing.isOpen ? "Edit (unsaved)" : "Edit"}
+            </Button>
+            <Button
+              look="quiet"
+              expanded={comments.isOpen}
+              onClick={() => {
+                writing.close();
+                comments.toggle();
+              }}
+            >
+              Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
+            </Button>
+            <Menu
+              label="More"
+              items={[
+                { label: "Make a copy", onChoose: () => void makeCopy() },
+                ...(isDeck ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }] : []),
+              ]}
+            />
+          </>
         )}
       </header>
       {gone ? (
@@ -105,16 +162,21 @@ export function Viewer({ id }: { readonly id: string }) {
         <div className="stage">
           <div ref={stage} className="page" data-presenting={show.presenting}>
             <iframe
-              key={shown.save}
+              key={loaded?.save}
               ref={frame}
               title={title}
-              src={address}
+              src={loaded?.address}
               sandbox={FRAME_SANDBOX}
               onLoad={page.loaded}
             />
             {show.needsAWayOut && (
               <div className="way-out">
                 <Button onClick={show.stop}>Done</Button>
+              </div>
+            )}
+            {writing.outlined !== null && (
+              <div className="pins">
+                <Outline rect={writing.outlined} />
               </div>
             )}
             {comments.isOpen && !show.presenting && (
@@ -128,6 +190,13 @@ export function Viewer({ id }: { readonly id: string }) {
             )}
           </div>
           {comments.isOpen && <CommentPanel comments={comments} />}
+          {writing.isOpen && (
+            <EditPanel
+              title={shown.title}
+              writing={writing}
+              onRename={async (wanted) => showSaved(await renameArtifact(id, wanted))}
+            />
+          )}
         </div>
       ) : (
         latest.isError && (

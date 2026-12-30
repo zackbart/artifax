@@ -1,9 +1,11 @@
+import type { Words } from "../artifacts/model.ts";
 import type { FromPage, Place, Rect } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
 
 type Fields = Record<string, unknown>;
 
 const MOST_PLACES = 1_000;
+const LONGEST_WORDS = 100_000;
 
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
 
@@ -25,6 +27,15 @@ const isPlace = (value: unknown): value is Place =>
 const isPaths = (value: unknown): value is ReadonlyArray<string> =>
   Array.isArray(value) && value.length <= MOST_PLACES && value.every((path) => isText(path, 255));
 
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
+
+const isWords = (value: unknown): value is Words =>
+  isFields(value) &&
+  isText(value["page"], 255) &&
+  isText(value["words"], LONGEST_WORDS) &&
+  isCount(value["nth"]) &&
+  isCount(value["of"]);
+
 const isAround = (value: unknown) => isFields(value) && isText(value["before"], 32) && isText(value["after"], 32);
 
 const isAnchor = (value: unknown): value is Anchor =>
@@ -38,11 +49,12 @@ const isAnchor = (value: unknown): value is Anchor =>
 
 export const readFromPage = (data: unknown): FromPage | undefined => {
   if (!isFields(data)) return undefined;
-  const { artifax, page, parts, slide, places, rect, anchor } = data;
+  const { artifax, page, parts, slide, places, rect, anchor, words, shown } = data;
   if (artifax === "ready" && isText(page, 255) && isPaths(parts)) return { artifax, page, parts };
   if (artifax === "at" && isText(slide, 64)) return { artifax, slide };
   if (artifax === "hover" && isRectOrNull(rect)) return { artifax, rect };
   if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor };
+  if (artifax === "chosen" && isWords(words) && isText(shown, LONGEST_WORDS)) return { artifax, words, shown };
   if (artifax === "cancelled" || artifax === "here" || artifax === "leave") return { artifax };
   if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {
     return { artifax, places };

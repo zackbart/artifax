@@ -1,6 +1,6 @@
 import { Context, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware } from "effect/http-api";
-import { Artifact, ArtifactNotFound, ArtifactWithFiles } from "./artifacts/model.ts";
+import { Artifact, ArtifactNotFound, ArtifactWithFiles, InvalidSave, Words, WordsNotFound } from "./artifacts/model.ts";
 import { Anchor, InvalidComment, Thread, ThreadNotFound } from "./comments/model.ts";
 
 export class Viewer extends Context.Service<Viewer, { readonly author: string; readonly throughAgent: boolean }>()(
@@ -29,6 +29,29 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       params: { id: Schema.String },
       success: Schema.Struct({ ...ArtifactWithFiles.fields, contentUrl: Schema.String }),
       error: ArtifactNotFound,
+    }),
+    HttpApiEndpoint.post("copy", "/artifacts/:id/copy", {
+      params: { id: Schema.String },
+      success: Artifact,
+      error: ArtifactNotFound,
+    }),
+    HttpApiEndpoint.put("rename", "/artifacts/:id/title", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ title: Schema.String }),
+      success: Artifact,
+      error: [ArtifactNotFound, InvalidSave],
+    }),
+    HttpApiEndpoint.post("findWords", "/artifacts/:id/words/find", {
+      params: { id: Schema.String },
+      payload: Words,
+      success: Schema.Struct({ found: Schema.Boolean }),
+      error: ArtifactNotFound,
+    }),
+    HttpApiEndpoint.put("changeWords", "/artifacts/:id/words", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ ...Words.fields, to: Schema.String }),
+      success: Artifact,
+      error: [ArtifactNotFound, InvalidSave, WordsNotFound],
     }),
     HttpApiEndpoint.get("threads", "/artifacts/:id/threads", {
       params: { id: Schema.String },

@@ -60,8 +60,9 @@ const FILE_MARK = "data-artifax-file";
 export const partsOf = () =>
   [...document.querySelectorAll(`main > [${FILE_MARK}]`)].map((part) => part.getAttribute(FILE_MARK) ?? "");
 
-const fileOf = (page: string, element: Element) =>
-  element.closest(`main > [${FILE_MARK}]`)?.getAttribute(FILE_MARK) ?? page;
+export const partOf = (element: Element) => element.closest(`main > [${FILE_MARK}]`);
+
+export const fileOf = (page: string, element: Element) => partOf(element)?.getAttribute(FILE_MARK) ?? page;
 
 export const describePart = (page: string, element: Element): Anchor =>
   WHOLE_PAGE.includes(element.localName)

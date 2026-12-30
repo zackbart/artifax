@@ -7,6 +7,7 @@ import {
   FileNotFound,
   FilePath,
   InvalidSave,
+  LONGEST_TITLE,
   MAX_FILE_BYTES,
   MAX_FILES_PER_SAVE,
   SaveConflict,
@@ -47,6 +48,12 @@ export interface SaveInput {
   readonly by: string;
 }
 
+export interface CopyInput {
+  readonly id: string;
+  readonly title?: string | undefined;
+  readonly by: string;
+}
+
 export interface OpenFile {
   readonly path: string;
   readonly save: number;
@@ -61,6 +68,7 @@ export class ArtifactStore extends Context.Service<
     upload(bytes: Uint8Array): Effect.Effect<Upload, InvalidSave | StorageFailure>;
     create(input: CreateInput): Effect.Effect<Artifact, SaveFailure>;
     save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
+    copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
     list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
@@ -76,6 +84,8 @@ const ARTIFACT_COLUMNS = `id, title, save, created_at AS createdAt, created_by A
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
   WHERE blobs.expires_at > ?) = ?`;
+
+const NOT_IN_A_COPY = "NOT EXISTS (SELECT 1 FROM files WHERE blob_key = blobs.key AND artifact_id <> ?)";
 
 const THIS_SAVE_LANDED = "EXISTS (SELECT 1 FROM artifacts WHERE id = ? AND save_token = ?)";
 
@@ -138,9 +148,9 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
           `UPDATE blobs SET expires_at = ?
            WHERE key IN (
              SELECT blob_key FROM files WHERE artifact_id = ? AND path IN (SELECT value FROM json_each(?))
-           ) AND ${THIS_SAVE_LANDED}`,
+           ) AND ${NOT_IN_A_COPY} AND ${THIS_SAVE_LANDED}`,
         )
-        .bind(now, id, paths, id, token),
+        .bind(now, id, paths, id, id, token),
       db
         .prepare(
           `INSERT INTO files (artifact_id, path, blob_key, changed_in)
@@ -261,6 +271,31 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return saved?.results[0] ?? (yield* explainRefusal(input));
   });
 
+  const copy = Effect.fn("ArtifactStore.copy")(function* (input: CopyInput) {
+    const title = input.title === undefined ? null : yield* checked(Title, input.title);
+    const now = yield* Clock.currentTimeMillis;
+    const id = newId();
+    const [copied] = yield* attempt(() =>
+      db.batch<Artifact>([
+        db
+          .prepare(
+            `INSERT INTO artifacts (id, title, save, save_token, created_at, created_by, updated_at, updated_by)
+             SELECT ?, coalesce(?, substr('Copy of ' || title, 1, ${LONGEST_TITLE})), 1, ?, ?, ?, ?, ?
+             FROM artifacts WHERE id = ?
+             RETURNING ${ARTIFACT_COLUMNS}`,
+          )
+          .bind(id, title, crypto.randomUUID(), now, input.by, now, input.by, input.id),
+        db
+          .prepare(
+            `INSERT INTO files (artifact_id, path, blob_key, changed_in)
+             SELECT ?, path, blob_key, 1 FROM files WHERE artifact_id = ? AND blob_key IS NOT NULL`,
+          )
+          .bind(id, input.id),
+      ]),
+    );
+    return copied?.results[0] ?? (yield* new ArtifactNotFound({ id: input.id }));
+  });
+
   const get = Effect.fn("ArtifactStore.get")(function* (id: string) {
     const [artifacts, files] = yield* attempt(() =>
       db.batch([
@@ -326,8 +361,11 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     const results = yield* attempt(() =>
       db.batch([
         db
-          .prepare(`UPDATE blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?)`)
-          .bind(now, id),
+          .prepare(
+            `UPDATE blobs SET expires_at = ?
+             WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?) AND ${NOT_IN_A_COPY}`,
+          )
+          .bind(now, id, id),
         db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM artifacts WHERE id = ? RETURNING id").bind(id),
       ]),
@@ -335,5 +373,5 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  return ArtifactStore.of({ upload, create, save, get, list, open, texts, remove });
+  return ArtifactStore.of({ upload, create, save, copy, get, list, open, texts, remove });
 };

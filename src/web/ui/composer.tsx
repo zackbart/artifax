@@ -13,19 +13,33 @@ interface ComposerProps {
   readonly rows: number;
   readonly unsent: Unsent;
   readonly takesFocus?: boolean;
+  readonly sendsOnEnter?: boolean;
+  readonly was?: string;
   readonly onSend: (text: string) => Promise<unknown>;
   readonly onCancel?: () => void;
   readonly children?: ReactNode;
 }
 
 export function Composer(props: ComposerProps) {
-  const { label, action, rows, unsent, takesFocus = false, onSend, onCancel, children } = props;
+  const {
+    label,
+    action,
+    rows,
+    unsent,
+    takesFocus = false,
+    sendsOnEnter = false,
+    was,
+    onSend,
+    onCancel,
+    children,
+  } = props;
   const [state, setState] = useState<"writing" | "sending" | "failed">("writing");
   const isEmpty = unsent.text.trim() === "";
+  const isUnchanged = unsent.text === was;
   const isSending = state === "sending";
 
   const send = async () => {
-    if (isEmpty || isSending) return;
+    if (isEmpty || isUnchanged || isSending) return;
     setState("sending");
     try {
       await onSend(unsent.text);
@@ -36,8 +50,12 @@ export function Composer(props: ComposerProps) {
   };
 
   const useShortcuts = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
-    if (event.key === "Escape" && isEmpty) onCancel?.();
+    const { key, metaKey, ctrlKey, shiftKey, nativeEvent } = event;
+    if (key === "Enter" && !nativeEvent.isComposing && (metaKey || ctrlKey || (sendsOnEnter && !shiftKey))) {
+      event.preventDefault();
+      void send();
+    }
+    if (key === "Escape" && (isEmpty || isUnchanged)) onCancel?.();
   };
 
   return (
@@ -48,6 +66,11 @@ export function Composer(props: ComposerProps) {
         void send();
       }}
     >
+      {was !== undefined && (
+        <span className="label" aria-hidden>
+          {label}
+        </span>
+      )}
       <textarea
         ref={takesFocus ? takeFocus : undefined}
         aria-label={label}
@@ -61,7 +84,7 @@ export function Composer(props: ComposerProps) {
       />
       {state === "failed" && <p role="alert">That didn't send. Your words are still here, so try again.</p>}
       <div className="actions">
-        <Button type="submit" className="button solid" disabled={isEmpty || isSending}>
+        <Button type="submit" className="button solid" disabled={isEmpty || isUnchanged || isSending}>
           {action}
         </Button>
         {onCancel !== undefined && (

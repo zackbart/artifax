@@ -27,7 +27,10 @@ none of those can decide it.
 | Only `sweep.ts` deletes stored bytes                                 | `FileBucket` has no `delete`                                                    |
 | Saves land whole, and no file is lost or leaked                      | `test/store.model.test.ts`, random sequences and races                          |
 | The app origin never serves a page's HTML                            | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| The public address can comment on a page but never change it         | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| The public address can comment, fix words, rename and copy, no more  | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| Fixing words by hand changes those letters and nothing else          | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
+| Words that can't be found for certain are refused, never guessed     | the same test, `verify/journeys/editing.spec.ts`                                |
+| Copies share stored files, and clean-up spares the shared ones       | `NOT_IN_A_COPY` in `store.ts`, `test/store.model.test.ts`                       |
 | Connecta says who is calling, and nobody can pretend to be an agent  | `test/identity.test.ts`, with real signed tokens                                |
 | What pages may load matches what agents are warned about             | both read `src/server/outside.ts`                                               |
 | A pin never moves to a different part that says the same thing       | `verify/journeys/pins.spec.ts`                                                  |
@@ -51,6 +54,8 @@ none of those can decide it.
 - Agents look at comments only when a person asks. Nothing in a tool result should nudge them to.
 - Slides are pages, not a second product: comments, links and saving work the same. Anything only slides need lives in
   `src/stage` and `src/server/deck.ts`.
+- People fix words, agents do the rest. Hand edits go through the same save as an agent's, so neither can overwrite the other.
+- A template is just an artifact you copy. Don't add a separate kind.
 - There is no version history, on purpose.
 - Tool descriptions and errors in `src/server/agent.ts` and `model.ts` are the only manual an agent gets. Say what to do next.
 - Connecta decides who may use artifax through it. artifax only checks who they are.

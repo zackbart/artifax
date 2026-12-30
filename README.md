@@ -19,6 +19,8 @@ This is early, and it only runs on your own computer so far.
 - [x] Let agents make, read, change and delete pages
 - [x] Comment on any part of a page, and ask an agent to handle the comments
 - [x] Make slides, present them full screen and save them as a PDF
+- [x] Fix words and titles yourself, right on the page
+- [x] Start a new page or deck from a copy
 - [ ] Share a page or slides with someone outside the team
 - [ ] Put it online with your team's sign-in
 
@@ -37,7 +39,7 @@ It prints two links: the list, and a sample page. `pnpm run app down` stops it.
 
 Agents reach artifax through [Connecta](https://github.com/zackbart/connecta), over a private line inside your Cloudflare
 account. Nobody signs in twice: a page someone's agent makes belongs to that person, and an agent with its own name shows as
-itself. There is no public address for changing pages.
+itself. Agents have no public address to call.
 
 Bind artifax's `ConnectaApi` to your Connecta as `ARTIFAX`, set `CONNECTA_ACCESS_AUD` on artifax to Connecta's Access
 audience, and add this connector:
