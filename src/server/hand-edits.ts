@@ -1,21 +1,20 @@
 import { Effect } from "effect";
 import { InvalidSave, type Words, WordsNotFound } from "../artifacts/model.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
-import { deckFiles, isDeck } from "./deck.ts";
+import { KINDS } from "../kinds/index.ts";
+import { isHtml } from "../kinds/kind.ts";
 import { findWords } from "./words.ts";
 
 const LONGEST_WORDS = 10_000;
 const TRY_AGAIN = { times: 5, while: ({ _tag }: { readonly _tag: string }) => _tag === "SaveConflict" };
 
-const isPage = (path: string) => /\.html?$/i.test(path);
-
 export const handEdits = (store: ArtifactStore["Service"]) => {
   const look = Effect.fnUntraced(function* (id: string, words: Words) {
     const artifact = yield* store.get(id);
-    const texts = isPage(words.page) ? yield* store.texts(id, [words.page]) : new Map<string, string>();
+    const texts = isHtml(words.page) ? yield* store.texts(id, [words.page]) : new Map<string, string>();
     const source = texts.get(words.page);
-    const isSlide = isDeck(artifact) && deckFiles(artifact).includes(words.page);
-    return { save: artifact.save, change: source === undefined ? undefined : findWords(source, isSlide, words) };
+    const isFragment = KINDS[artifact.main].isFragment(words.page);
+    return { save: artifact.save, change: source === undefined ? undefined : findWords(source, isFragment, words) };
   });
 
   const renameOnce = Effect.fnUntraced(function* (id: string, title: string, by: string) {

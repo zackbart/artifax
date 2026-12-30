@@ -1,5 +1,6 @@
+import "./style.css";
 import { addControls, CONTROLS } from "./controls.ts";
-import type { FromPage, ToPage } from "../bridge/messages.ts";
+import type { FromPage, ToPage } from "../../../bridge/messages.ts";
 
 const WIDTH = 1920;
 const HEIGHT = 1080;

@@ -5,6 +5,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src/web", "src/bridge", "src/stage"],
+  "include": ["src/web", "src/bridge", "src/kinds/*/in-page"],
   "exclude": []
 }

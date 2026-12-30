@@ -1,8 +1,10 @@
-import type { ArtifactWithFiles } from "../artifacts/model.ts";
-import { DECK_PATH } from "../artifacts/entry.ts";
-import { STAGE_PATH, STAGE_STYLE_PATH } from "../stage/path.ts";
-import { problemsIn } from "./problems.ts";
+import { ENTRY_PATH } from "../../artifacts/main-file.ts";
+import { escapeHtml, type Kind, type Opened, parseJson, pathsOf } from "../kind.ts";
+import { problemsIn } from "../problems.ts";
 
+const DECK_PATH = "deck.json";
+const SCRIPT = "/slides.js";
+const LOOK = "/slides.css";
 const STYLE_PATH = "deck.css";
 const MOST_SLIDES = 100;
 const SHAPE = `Write it as {"slides":["cover","plan"]}, where each name is a file such as slides/cover.html.`;
@@ -11,21 +13,8 @@ const SLIDE_FILE = /^slides\/([^/]+)\.html$/;
 
 const fileOf = (slide: string) => `slides/${slide}.html`;
 
-export const isDeck = ({ files }: Pick<ArtifactWithFiles, "files">) => files.some(({ path }) => path === DECK_PATH);
-
-export const deckFiles = ({ files }: Pick<ArtifactWithFiles, "files">) =>
-  files.map(({ path }) => path).filter((path) => path === DECK_PATH || SLIDE_FILE.test(path));
-
-const parse = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
 const readOrder = (text: string) => {
-  const deck = parse(text);
+  const deck = parseJson(text);
   const listed = typeof deck === "object" && deck !== null && "slides" in deck ? deck.slides : undefined;
   if (!Array.isArray(listed) || listed.length === 0) {
     return { slides: [], problems: [`${DECK_PATH} lists no slides, so the deck is empty. ${SHAPE}`] };
@@ -46,8 +35,6 @@ const readOrder = (text: string) => {
   return { slides, problems };
 };
 
-const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
-
 const FILE_MARK = "data-artifax-file";
 
 const composed = (title: string, hasStyle: boolean, slides: ReadonlyArray<readonly [name: string, html: string]>) => {
@@ -62,30 +49,29 @@ const composed = (title: string, hasStyle: boolean, slides: ReadonlyArray<readon
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>${escape(title)}</title>
-<link rel="stylesheet" href="${STAGE_STYLE_PATH}">${hasStyle ? `\n<link rel="stylesheet" href="${STYLE_PATH}">` : ""}
+<title>${escapeHtml(title)}</title>
+<link rel="stylesheet" href="${LOOK}">${hasStyle ? `\n<link rel="stylesheet" href="${STYLE_PATH}">` : ""}
 </head>
 <body>
 <main>
 ${body}
 </main>
-<script src="${STAGE_PATH}"></script>
+<script src="${SCRIPT}"></script>
 </body>
 </html>
 `;
 };
 
-const read = ({ title, files }: ArtifactWithFiles, texts: ReadonlyMap<string, string>) => {
+const read = (opened: Opened) => {
+  const { artifact, texts } = opened;
   const { slides, problems } = readOrder(texts.get(DECK_PATH) ?? "");
   const written = slides.flatMap((name) => {
     const html = texts.get(fileOf(name));
     return html === undefined ? [] : [[name, html] as const];
   });
-  const hasStyle = files.some(({ path }) => path === STYLE_PATH);
-  return { slides, problems, written, page: composed(title, hasStyle, written) };
+  const hasStyle = pathsOf(opened).includes(STYLE_PATH);
+  return { slides, problems, written, page: composed(artifact.title, hasStyle, written) };
 };
-
-export const deckPage = (deck: ArtifactWithFiles, texts: ReadonlyMap<string, string>) => read(deck, texts).page;
 
 const isWhole = (html: string) => !/<\/?(?:html|head|body|main)[\s>]/i.test(html);
 
@@ -104,12 +90,13 @@ const leftOpen = async (page: string, expected: ReadonlyArray<string>) => {
   return seen.length > expected.length ? expected.at(-1) : undefined;
 };
 
-export const problemsInDeck = async (deck: ArtifactWithFiles, texts: ReadonlyMap<string, string>) => {
-  const { slides, problems, written, page } = read(deck, texts);
-  const saved = new Set(deck.files.map(({ path }) => path));
+const problems = async (opened: Opened) => {
+  const { texts } = opened;
+  const { slides, problems: inOrder, written, page } = read(opened);
+  const saved = new Set(pathsOf(opened));
   const missing = slides.filter((name) => !texts.has(fileOf(name)));
   const unlisted = [...texts.keys()].filter(
-    (path) => path !== DECK_PATH && !slides.some((name) => fileOf(name) === path),
+    (path) => SLIDE_FILE.test(path) && !slides.some((name) => fileOf(name) === path),
   );
   const unclosed = await leftOpen(
     page,
@@ -119,7 +106,7 @@ export const problemsInDeck = async (deck: ArtifactWithFiles, texts: ReadonlyMap
     written.map(([name, html]) => problemsIn(fileOf(name), new Response(html), saved, "")),
   );
   return [
-    ...problems,
+    ...inOrder,
     ...missing.map((name) => `${DECK_PATH} lists ${name}, but ${fileOf(name)} isn't saved. Save it or take it out.`),
     ...unlisted.map((path) => `${path} isn't listed in ${DECK_PATH}, so nobody sees it. List it or remove it.`),
     ...written
@@ -130,4 +117,17 @@ export const problemsInDeck = async (deck: ArtifactWithFiles, texts: ReadonlyMap
       : [`${fileOf(unclosed)} opens or closes a tag too many, which breaks the slides after it.`]),
     ...inSlides.flat(),
   ];
+};
+
+const isPart = (path: string) => path === DECK_PATH || SLIDE_FILE.test(path);
+
+export const slides: Kind = {
+  guide: `For slides, ${DECK_PATH} is {"slides":["cover","plan"]}, in order. Each name is a file, slides/cover.html, with only the HTML that goes on that slide. An optional ${STYLE_PATH} styles all of them; #cover styles one, and .slide is the slide itself. artifax shows, presents and prints them, so don't build any of that. A slide is 1920 by 1080 pixels and cuts off what doesn't fit: keep text at 32px or more and leave room at the edges, because artifax can't tell you when something is cut off. Write addresses in a slide from the top folder, such as assets/logo.png.`,
+  assets: [SCRIPT, LOOK],
+  makes: [ENTRY_PATH],
+  make: (opened) => read(opened).page,
+  sources: (paths) => paths.filter(isPart),
+  isFragment: (path) => SLIDE_FILE.test(path),
+  isHidden: isPart,
+  problems,
 };

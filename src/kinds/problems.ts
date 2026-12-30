@@ -1,5 +1,5 @@
-import { ENTRY_PATH } from "../artifacts/entry.ts";
-import { mayLoad, type OUTSIDE } from "./outside.ts";
+import { ENTRY_PATH } from "../artifacts/main-file.ts";
+import { mayLoad, type OUTSIDE } from "../outside.ts";
 
 type Use = "link" | keyof typeof OUTSIDE;
 

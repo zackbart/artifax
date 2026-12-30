@@ -17,7 +17,6 @@ import { addressOf, useComments } from "./use-comments.ts";
 import { usePresenting } from "./use-presenting.ts";
 import { useWriting } from "./use-writing.ts";
 
-const DECK_PATH = "deck.json";
 const CHECK_EVERY_MS = 4_000;
 
 export function Viewer({ id }: { readonly id: string }) {
@@ -58,7 +57,7 @@ export function Viewer({ id }: { readonly id: string }) {
     setShown(current);
   };
   const writing = useWriting(id, frame, { page, paused: show.presenting, onSaved: showSaved });
-  const isDeck = shown?.files.some(({ path }) => path === DECK_PATH) ?? false;
+  const isDeck = shown?.main === "deck.json";
   const isBusy = (inUse && !isDeck) || show.presenting || picking || comments.draft !== undefined || writing.isWriting;
 
   const open = (artifact: OpenArtifact) => {

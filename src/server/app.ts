@@ -5,8 +5,8 @@ import { Api, Viewer } from "../api.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { sweepExpiredFiles } from "../artifacts/sweep.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
-import { STAGE_PATH, STAGE_STYLE_PATH } from "../stage/path.ts";
 import { CommentStore } from "../comments/store.ts";
+import { PUT_IN_PAGES } from "../kinds/index.ts";
 import { agentLayer } from "./agent.ts";
 import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
@@ -38,8 +38,6 @@ const withHeaders = (response: Response, headers: Record<string, string>) => {
   for (const [name, value] of Object.entries(headers)) guarded.headers.set(name, value);
   return guarded;
 };
-
-const PUT_IN_PAGES = [BRIDGE_PATH, STAGE_PATH, STAGE_STYLE_PATH];
 
 const NEVER_A_PAGE = {
   "cache-control": "no-store",
@@ -73,7 +71,7 @@ export const createApp = (options: AppOptions) => {
   return {
     fetch: async (request: Request): Promise<Response> => {
       const { host, pathname } = new URL(request.url);
-      if (host === contentHost && PUT_IN_PAGES.includes(pathname)) {
+      if (host === contentHost && (pathname === BRIDGE_PATH || PUT_IN_PAGES.includes(pathname))) {
         return withHeaders(await options.assets.fetch(request), {
           "access-control-allow-origin": "*",
           "cache-control": "no-cache",

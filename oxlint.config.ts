@@ -22,7 +22,7 @@ const boundary = (...patterns: Array<Pattern>): ["error", { patterns: Array<Patt
 ];
 
 const browserOnly = {
-  regex: "^(effect(/|$)|(\\.\\./)+(api|artifacts/|server/))",
+  regex: "^(effect(/|$)|(\\.\\./)+(api|artifacts/|kinds/|server/))",
   message: "Use `import type`. Importing server code here ships Effect to the browser.",
   allowTypeImports: true,
 };
@@ -95,7 +95,16 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/bridge/**", "src/stage/**"],
+      files: ["src/kinds/**"],
+      rules: {
+        "no-restricted-imports": boundary({
+          regex: "/(api|bridge|comments|server|web|in-page)|/artifacts/(store|sweep)",
+          message: "A kind only reads files and writes a page. Storage and serving stay in src/server.",
+        }),
+      },
+    },
+    {
+      files: ["src/bridge/**", "src/kinds/*/in-page/**"],
       rules: {
         "no-restricted-properties": "off",
         "no-restricted-imports": boundary({

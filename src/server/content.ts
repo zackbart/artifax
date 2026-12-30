@@ -1,11 +1,11 @@
 import { Clock, Context, Effect, Layer } from "effect";
-import { ENTRY_PATH } from "../artifacts/entry.ts";
+import { ENTRY_PATH } from "../artifacts/main-file.ts";
 import { type Artifact, FileNotFound, MAX_FILE_BYTES } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
-import { deckFiles, deckPage, isDeck } from "./deck.ts";
-import { OUTSIDE } from "./outside.ts";
+import { KINDS, mayBeMade } from "../kinds/index.ts";
+import { OUTSIDE } from "../outside.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
 const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
@@ -147,19 +147,23 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     return Response.json({ upload }, { headers: { "cache-control": "no-store" } });
   });
 
-  const openDeck = Effect.fnUntraced(function* (artifactId: string) {
-    const deck = yield* store.get(artifactId);
-    if (!isDeck(deck)) return yield* new FileNotFound({ id: artifactId, path: ENTRY_PATH });
-    const texts = yield* store.texts(artifactId, deckFiles(deck));
-    return { etag: `"deck-${deck.save}"`, body: deckPage(deck, texts) as BodyInit };
+  const openMade = Effect.fnUntraced(function* (artifactId: string, path: string) {
+    const artifact = yield* store.get(artifactId);
+    const kind = KINDS[artifact.main];
+    if (!kind.makes.includes(path)) return yield* new FileNotFound({ id: artifactId, path });
+    const texts = yield* store.texts(artifactId, kind.sources(artifact.files.map((file) => file.path)));
+    return { etag: `"made-${artifact.save}"`, body: kind.make({ artifact, texts }, path) as BodyInit };
   });
 
-  const isDeckPart = (artifactId: string, path: string) =>
-    store.get(artifactId).pipe(
-      Effect.map((artifact) => isDeck(artifact) && deckFiles(artifact).includes(path)),
-      Effect.catchTag("ArtifactNotFound", () => Effect.succeed(false)),
-      Effect.orDie,
-    );
+  const isHidden = Effect.fnUntraced(
+    function* (artifactId: string, path: string) {
+      const { main } = yield* store.get(artifactId);
+      const texts = main === ENTRY_PATH ? new Map<string, string>() : yield* store.texts(artifactId, [main]);
+      return KINDS[main].isHidden(path, texts.get(main) ?? "");
+    },
+    Effect.catchTag("ArtifactNotFound", () => Effect.succeed(false)),
+    Effect.orDie,
+  );
 
   const respond = Effect.fn("Content.respond")(function* (request: Request) {
     const { origin, pathname } = new URL(request.url);
@@ -189,15 +193,16 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }).pipe(Effect.option);
     if (path._tag === "None") return plain(400, "The address is malformed");
 
-    if (reader === "anyone" && (yield* isDeckPart(artifactId, path.value))) {
-      return plain(404, "This is part of a deck. Open the whole deck instead.");
+    if (reader === "anyone" && (yield* isHidden(artifactId, path.value))) {
+      return plain(404, "This isn't shared on its own. Open the link you were given.");
     }
 
     const file = store
       .open(artifactId, path.value)
       .pipe(Effect.map(({ object }) => ({ etag: object.httpEtag, body: object.body as BodyInit })));
-    const found =
-      path.value === ENTRY_PATH ? file.pipe(Effect.catchTag("FileNotFound", () => openDeck(artifactId))) : file;
+    const found = mayBeMade(path.value)
+      ? file.pipe(Effect.catchTag("FileNotFound", () => openMade(artifactId, path.value)))
+      : file;
     return yield* found.pipe(
       Effect.map(({ etag, body }) => {
         const type = typeOf(path.value);

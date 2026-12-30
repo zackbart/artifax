@@ -16,9 +16,8 @@ import {
   UploadExpired,
 } from "./model.ts";
 import { attempt } from "./attempt.ts";
-import { DECK_PATH, ENTRY_PATH } from "./entry.ts";
+import { isMainFile, KIND_NAMES, MAIN_FILES } from "./main-file.ts";
 
-const MAIN_FILES = [ENTRY_PATH, DECK_PATH];
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 
 export type FileBucket = Pick<R2Bucket, "get" | "put">;
@@ -81,7 +80,7 @@ export class ArtifactStore extends Context.Service<
   static readonly layer = (db: D1Database, bucket: FileBucket) => Layer.sync(ArtifactStore, () => make(db, bucket));
 }
 
-const ARTIFACT_COLUMNS = `id, title, save, created_at AS createdAt, created_by AS createdBy,
+const ARTIFACT_COLUMNS = `id, title, main, save, created_at AS createdAt, created_by AS createdBy,
   updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey`;
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
@@ -125,7 +124,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (repeated !== undefined) {
       return yield* new InvalidSave({ message: `${repeated} is listed twice` });
     }
-    const main = remove.find((path) => MAIN_FILES.includes(path));
+    const main = remove.find(isMainFile);
     if (main !== undefined) {
       return yield* new InvalidSave({ message: `${main} is the main file and can't be removed` });
     }
@@ -186,9 +185,10 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const create = Effect.fn("ArtifactStore.create")(function* (input: CreateInput) {
     const title = yield* checked(Title, input.title);
     yield* checkChanges(input.files, []);
-    if (input.files.filter((file) => MAIN_FILES.includes(file.path)).length !== 1) {
+    const [main, another] = input.files.map(({ path }) => path).filter(isMainFile);
+    if (main === undefined || another !== undefined) {
       return yield* new InvalidSave({
-        message: `Include ${ENTRY_PATH} for a page or ${DECK_PATH} for slides, not both`,
+        message: `Include exactly one main file: ${MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).join(", or ")}`,
       });
     }
     const keys = yield* uploadKeys(input.files);
@@ -199,11 +199,11 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
       db.batch<Artifact>([
         db
           .prepare(
-            `INSERT INTO artifacts (id, title, save, save_token, created_at, created_by, updated_at, updated_by)
-             SELECT ?, ?, 1, ?, ?, ?, ?, ? WHERE ${UPLOADS_READY}
+            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by)
+             SELECT ?, ?, ?, 1, ?, ?, ?, ?, ? WHERE ${UPLOADS_READY}
              RETURNING ${ARTIFACT_COLUMNS}`,
           )
-          .bind(id, title, token, now, input.by, now, input.by, keys, now, input.files.length),
+          .bind(id, title, main, token, now, input.by, now, input.by, keys, now, input.files.length),
         ...landFiles(id, token, input.files, [], now),
       ]),
     );
@@ -232,18 +232,13 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   });
 
   const keepMainFile = Effect.fnUntraced(function* ({ id, files }: SaveInput) {
-    const sent = files.map(({ path }) => path).filter((path) => MAIN_FILES.includes(path));
+    const sent = files.map(({ path }) => path).filter(isMainFile);
     if (sent.length === 0) return;
-    const main = yield* attempt(() =>
-      db
-        .prepare("SELECT path FROM files WHERE artifact_id = ? AND path IN (?, ?)")
-        .bind(id, ENTRY_PATH, DECK_PATH)
-        .first<string>("path"),
-    );
-    const other = sent.find((path) => main !== null && path !== main);
-    if (other === undefined) return;
+    const main = (yield* findArtifact(id))?.main;
+    const other = sent.find((path) => main !== undefined && path !== main);
+    if (main === undefined || other === undefined) return;
     return yield* new InvalidSave({
-      message: `Nothing was saved. This artifact's main file is ${main}, so ${other} would never be seen. Make a new artifact to switch between a page and slides.`,
+      message: `Nothing was saved. This artifact's main file is ${main}, so it stays ${KIND_NAMES[main]} and ${other} would never be seen. Make a new artifact for ${KIND_NAMES[other]}.`,
     });
   });
 
@@ -281,8 +276,8 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
       db.batch<Artifact>([
         db
           .prepare(
-            `INSERT INTO artifacts (id, title, save, save_token, created_at, created_by, updated_at, updated_by)
-             SELECT ?, coalesce(?, substr('Copy of ' || title, 1, ${LONGEST_TITLE})), 1, ?, ?, ?, ?, ?
+            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by)
+             SELECT ?, coalesce(?, substr('Copy of ' || title, 1, ${LONGEST_TITLE})), main, 1, ?, ?, ?, ?, ?
              FROM artifacts WHERE id = ?
              RETURNING ${ARTIFACT_COLUMNS}`,
           )

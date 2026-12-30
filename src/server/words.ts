@@ -25,7 +25,7 @@ const bodyOf = (source: string) => {
   return childrenOf(root ?? page).find(({ nodeName }) => nodeName === "body") ?? page;
 };
 
-const slideOf = (source: string) =>
+const fragmentOf = (source: string) =>
   parseFragment(defaultTreeAdapter.createElement("section", html.NS.HTML, []), source, {
     sourceCodeLocationInfo: true,
   });
@@ -43,8 +43,8 @@ const saysExactly = (source: string, words: string) => {
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
-export const findWords = (source: string, isSlide: boolean, { words, nth, of }: Words) => {
-  const same = [...textsIn(isSlide ? slideOf(source) : bodyOf(source))].filter(({ value }) => value === words);
+export const findWords = (source: string, isFragment: boolean, { words, nth, of }: Words) => {
+  const same = [...textsIn(isFragment ? fragmentOf(source) : bodyOf(source))].filter(({ value }) => value === words);
   const place = same.length === of ? same[nth]?.sourceCodeLocation : undefined;
   if (place == null || words.trim() === "") return undefined;
   const [written = ""] = source.slice(place.startOffset, place.endOffset).split(TAG_START, 1);

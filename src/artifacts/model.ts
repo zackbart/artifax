@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { MAIN_FILES } from "./main-file.ts";
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES_PER_SAVE = 200;
@@ -25,6 +26,7 @@ export type ArtifactFile = typeof ArtifactFile.Type;
 export const Artifact = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
+  main: Schema.Literals(MAIN_FILES),
   save: Schema.Int,
   createdAt: Schema.Int,
   createdBy: Schema.String,

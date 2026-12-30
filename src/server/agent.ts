@@ -10,24 +10,24 @@ import {
   SaveConflict,
   UploadExpired,
 } from "../artifacts/model.ts";
-import { DECK_PATH, ENTRY_PATH } from "../artifacts/entry.ts";
+import { KIND_NAMES, MAIN_FILES } from "../artifacts/main-file.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { agentName, writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
 import { Content } from "./content.ts";
-import { deckFiles, isDeck, problemsInDeck } from "./deck.ts";
-import { problemsIn } from "./problems.ts";
+import { GUIDES, KINDS } from "../kinds/index.ts";
+import { isHtml } from "../kinds/kind.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
-const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file is ${ENTRY_PATH} for a page, or ${DECK_PATH} for slides. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
+const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).join(", or ");
+
+const INSTRUCTIONS = `artifax keeps web pages and slides for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
 After creating or updating one, fix anything listed in problems, then give the person its link.`;
 
 const FILES = `Each file is a relative path with either its text or an upload from create_upload_link. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
-
-const SLIDES = `For slides, save ${DECK_PATH} instead of ${ENTRY_PATH}: {"slides":["cover","plan"]}, in order. Each name is a file, slides/cover.html, with only the HTML that goes on that slide. An optional deck.css styles all of them; #cover styles one, and .slide is the slide itself. artifax shows, presents and prints them, so don't build any of that. A slide is 1920 by 1080 pixels and cuts off what doesn't fit: keep text at 32px or more and leave room at the edges, because artifax can't tell you when something is cut off. Write addresses in a slide from the top folder, such as assets/logo.png.`;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
 const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
@@ -40,6 +40,7 @@ const IncomingFile = Schema.Union([
 const Summary = Schema.Struct({
   id: Id,
   title: Schema.String,
+  kind: Schema.Literals(Object.values(KIND_NAMES)),
   link: Schema.String,
   save: Schema.Int.annotate({ description: "Goes up by one with every save. Pass it as basedOn when you update." }),
   createdBy: Schema.String,
@@ -90,7 +91,7 @@ const ReadArtifact = Tool.make("read_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const CreateArtifact = Tool.make("create_artifact", {
-  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. ${ENTRY_PATH} is a page's main file. ${FILES} ${SLIDES}`,
+  description: `Save a new web page or slides and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. Send exactly one main file: ${EVERY_KIND}.\n\n${FILES}\n\n${GUIDES}`,
   parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
   success: Saved,
   failure: Schema.Union([InvalidSave, UploadExpired]),
@@ -111,7 +112,7 @@ const CopyArtifact = Tool.make("copy_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const UpdateArtifact = Tool.make("update_artifact", {
-  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. To move, add or drop slides, change ${DECK_PATH}. ${FILES}`,
+  description: `Change an artifact and keep its link. Send only the files that changed; the rest stay. There is no undo. Keep ids on elements when you rewrite a page, so comments stay on them. ${FILES}`,
   parameters: Schema.Struct({
     id: Id,
     basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
@@ -220,8 +221,6 @@ const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
 
 const withPublicLink = (publicLink: string | null) => (publicLink === null ? {} : { publicLink });
 
-const isPage = (path: string) => /\.html?$/i.test(path);
-
 const handlers = (appOrigin: string) =>
   Tools.toLayer(
     Effect.gen(function* () {
@@ -232,6 +231,7 @@ const handlers = (appOrigin: string) =>
       const summary = (artifact: Artifact) => ({
         id: artifact.id,
         title: artifact.title,
+        kind: KIND_NAMES[artifact.main],
         link: `${appOrigin}/a/${artifact.id}`,
         save: artifact.save,
         createdBy: authorLabel(artifact.createdBy),
@@ -256,25 +256,17 @@ const handlers = (appOrigin: string) =>
       const saved = Effect.fnUntraced(
         function* (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) {
           const current = yield* store.get(artifact.id);
-          if (isDeck(current)) {
-            const texts = yield* store.texts(artifact.id, deckFiles(current));
-            return yield* Effect.promise(() => problemsInDeck(current, texts));
-          }
-          const { files } = current;
-          const paths = new Set(files.map((file) => file.path));
-          const pages = new Set([ENTRY_PATH, ...changed.map((file) => file.path).filter(isPage)]);
-          const problems = yield* Effect.forEach(
-            pages,
-            Effect.fnUntraced(function* (page) {
-              const { object } = yield* store.open(artifact.id, page);
-              return yield* Effect.promise(() => problemsIn(page, new Response(object.body), paths));
-            }),
-          );
-          return problems.flat();
+          const kind = KINDS[current.main];
+          const paths = [
+            ...kind.sources(current.files.map(({ path }) => path)),
+            ...changed.map(({ path }) => path).filter(isHtml),
+          ];
+          const texts = yield* store.texts(artifact.id, paths);
+          return yield* Effect.promise(() => kind.problems({ artifact: current, texts }));
         },
         (problems, artifact) =>
           problems.pipe(
-            Effect.catchTags({ ArtifactNotFound: () => Effect.succeed([]), FileNotFound: () => Effect.succeed([]) }),
+            Effect.catchTag("ArtifactNotFound", () => Effect.succeed([])),
             Effect.map((found) => ({ ...summary(artifact), problems: found })),
           ),
       );

@@ -211,7 +211,7 @@ test("a page stays a page and slides stay slides", async () => {
       ] as const;
     }),
   );
-  expect(both.message).toContain("not both");
+  expect(both.message).toContain("exactly one main file");
   expect(turned.message).toContain("Make a new artifact");
   expect(kept.save).toBe(2);
 });
