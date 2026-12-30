@@ -22,6 +22,7 @@ interface Token {
 
 const LONGEST_SQL = 90_000;
 const MOST_PARAMS = 100;
+const BIGGEST_WHOLE_NUMBER = 2 ** 63;
 export const BIGGEST_VALUE = 2_000_000;
 
 const READS = new Set(["SELECT", "VALUES"]);
@@ -153,6 +154,10 @@ const shapeOf = (sql: string, use: Use) => {
   return { sql: sql.slice(0, tokens[length]?.at), verb, places };
 };
 
+const isUnsafe = (value: unknown) => Number.isInteger(value) && !Number.isSafeInteger(value);
+
+export const mayBeRounded = (value: Value) => isUnsafe(value) && Math.abs(Number(value)) <= BIGGEST_WHOLE_NUMBER;
+
 export const statementFor = ({ sql, params }: Command, use: Use): Statement => {
   const { sql: one, verb, places } = shapeOf(sql, use);
   if (places.length !== params.length) {
@@ -160,6 +165,12 @@ export const statementFor = ({ sql, params }: Command, use: Use): Statement => {
   }
   if (params.some((value) => typeof value === "string" && bytesIn(value) > BIGGEST_VALUE)) {
     throw new DatabaseRefusal(`One value can be at most ${BIGGEST_VALUE / 1_000_000} MB. Split it up.`);
+  }
+  const unsafe = params.findIndex(isUnsafe);
+  if (unsafe !== -1) {
+    throw new DatabaseRefusal(
+      `Value ${unsafe + 1} in params is a whole number too large to arrive exactly. Send it as text, such as "100000000000000001", and write CAST(? AS INTEGER) for it.`,
+    );
   }
   return { sql: withWholeNumbers(one, places, params), params, verb };
 };

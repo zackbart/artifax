@@ -1,7 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "./button.tsx";
 
-export function ActionButton(props: { readonly onAct: () => Promise<unknown>; readonly children: ReactNode }) {
+interface ActionButtonProps {
+  readonly onAct: () => Promise<unknown>;
+  readonly children: ReactNode;
+  readonly disabled?: boolean;
+}
+
+export function ActionButton(props: ActionButtonProps) {
   const [state, setState] = useState<"ready" | "acting" | "failed">("ready");
   const act = async () => {
     if (state === "acting") return;
@@ -15,7 +21,7 @@ export function ActionButton(props: { readonly onAct: () => Promise<unknown>; re
   };
   return (
     <>
-      <Button look="quiet" onClick={() => void act()}>
+      <Button look="quiet" disabled={props.disabled ?? false} onClick={() => void act()}>
         {props.children}
       </Button>
       {state === "failed" && <p role="alert">That didn't work. Try again.</p>}

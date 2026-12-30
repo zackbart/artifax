@@ -61,6 +61,19 @@ const addSite = (agent: Agent, id: string) =>
     files: Object.entries(rooferSite).map(([path, text]) => ({ path, text })),
   });
 
+const holdNext = async (page: Page, address: RegExp) => {
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  await page.route(
+    address,
+    async (route) => {
+      await released;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return release;
+};
+
 const data = (page: Page) => page.locator(".data");
 
 test("an agent's research is looked through, gets its own site, and is shared then stopped", async ({
@@ -151,7 +164,7 @@ test("an agent's research is looked through, gets its own site, and is shared th
   await expect(share.getByRole("listitem")).toHaveText([
     "towns: town, roofers, and cheapest",
     "by-town: name, price, and photo",
-    "photos: 2 files, and any added later",
+    "photos/: 2 files, and any added later",
   ]);
   await proof("before-sharing");
   await share.getByRole("button", { name: "Create a public link" }).click();
@@ -196,6 +209,58 @@ test("an agent's research is looked through, gets its own site, and is shared th
   await visitor.goto(link);
   await expect(visitor.getByText("It may have been turned off")).toBeVisible();
   await outside.close();
+});
+
+test("rows keep their own numbers while the next page loads, and Next only counts once", async ({ page, agent }) => {
+  const id = await load(page, agent, "Roofers to count");
+  await page.goto(`/a/${id}`);
+  await expect(data(page)).toContainText("1 to 50 of 120");
+  const next = data(page).getByRole("button", { name: "Next" });
+  const name = data(page).locator("tbody tr").first().locator("td").first();
+  const firstName = await name.textContent();
+  const release = await holdNext(page, /research\/page\?.*from=50/);
+  await next.click();
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await expect(name).toHaveText(firstName!);
+  await expect(data(page)).toContainText("1 to 50 of 120");
+  await next.press("Enter");
+  await data(page).getByRole("button", { name: "Row 1", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Row 1" })).toContainText(firstName!);
+  release();
+  await expect(data(page)).toContainText("51 to 100 of 120");
+  await expect(data(page).getByRole("button", { name: "Row 51", exact: true })).toBeVisible();
+  await expect(name).not.toHaveText(firstName!);
+});
+
+test("nothing is shared before a person has seen what people get", async ({ page, agent, appErrors, proof }) => {
+  const id = await load(page, agent, "Roofers to share");
+  await addSite(agent, id);
+  await page.goto(`/a/${id}`);
+  await pageContent(page).getByRole("heading", { name: "Roofers near us" }).waitFor();
+  const release = await holdNext(page, /research\/sharing/);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Share outside the team" }).click();
+  const share = page.getByRole("complementary", { name: "Share" });
+  const create = share.getByRole("button", { name: "Create a public link" });
+  await expect(create).toBeDisabled();
+  await proof("still-loading");
+  release();
+  await expect(share.getByRole("listitem")).toHaveCount(3);
+  await expect(create).toBeEnabled();
+
+  await page.route(/research\/sharing/, (route) => route.fulfill({ status: 500 }));
+  await page.reload();
+  await pageContent(page).getByRole("heading", { name: "Roofers near us" }).waitFor();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Share outside the team" }).click();
+  await expect(share.getByRole("alert")).toContainText("didn't load", { timeout: 15_000 });
+  await expect(create).toBeDisabled();
+  await proof("did-not-load");
+  await page.unroute(/research\/sharing/);
+  await expect(share.getByRole("listitem")).toHaveCount(3, { timeout: 15_000 });
+  await expect(create).toBeEnabled();
+  expect(new Set(appErrors.splice(0))).toEqual(new Set([expect.stringContaining("500")]));
 });
 
 test("people comment on a research page, but can't copy research", async ({ page, agent, appErrors, proof }) => {

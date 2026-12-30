@@ -1,5 +1,6 @@
 import { Result, Schema } from "effect";
 import { readerOf } from "../kind.ts";
+import { isNamedBy } from "../../research/path.ts";
 
 export const PUBLIC_PATH = "public.json";
 
@@ -14,7 +15,7 @@ const Queries = Schema.Record(Schema.String, Schema.String).check(
   }),
 );
 
-const withoutSlash = (path: string) => path.replace(/\/+$/, "");
+const withoutSlash = (path: string) => path.replace(/\/$/, "");
 
 const FileOrFolder = Schema.String.check(
   Schema.makeFilter(
@@ -55,8 +56,7 @@ export const allowedIn = (text: string | undefined): Allowed => {
     };
   }
   const { queries = {}, files = [] } = found.success;
-  return { queries: new Map(Object.entries(queries)), files: files.map(withoutSlash) };
+  return { queries: new Map(Object.entries(queries)), files };
 };
 
-export const mayOpen = ({ files }: Allowed, path: string) =>
-  files.some((allowed) => path === allowed || path.startsWith(`${allowed}/`));
+export const mayOpen = ({ files }: Allowed, path: string) => files.some((allowed) => isNamedBy(allowed, path));
