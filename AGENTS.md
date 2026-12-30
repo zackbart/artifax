@@ -1,8 +1,9 @@
 # Working on artifax
 
 `CLAUDE.md` is a symlink to this file. An artifact is a folder of files: D1 holds the records, R2 the bytes.
-Its main file says what it is: `index.html` is a page, `doc.md` a doc, `deck.json` slides, `brand.json` a brand kit
-and `board.json` a design board. Everything one kind needs lives in its own folder under `src/kinds/`: what agents are told, how it opens, and
+Its main file says what it is: `index.html` is a page, `doc.md` a doc, `deck.json` slides, `brand.json` a brand kit,
+`board.json` a design board and `research.json` research, which also has a SQLite database (a Durable Object) and a store of
+files apart from its page. Everything one kind needs lives in its own folder under `src/kinds/`: what agents are told, how it opens, and
 what gets checked.
 
 1. `pnpm run check` runs every static check and test. A pre-push hook runs it too.
@@ -63,6 +64,14 @@ none of those can decide it.
 | The dashboard's line lists, searches and starts docs, nothing else    | `HqApi` in `src/server/worker.ts`, `test/hq.test.ts`, `test/identity.test.ts`   |
 | `edit_artifact` changes words found exactly once, or nothing at all   | `edited` in `src/server/agent.ts`, `test/doc.test.ts`                           |
 | Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
+| Pages read only their own research, and can't change it               | `src/server/research-pages.ts`, `verify/journeys/research-boundary.spec.ts`     |
+| Every research read is undone, so a query can't write                 | `readOnly` in `src/research/database.ts`, `test/research-pages.test.ts`         |
+| Outsiders get only the queries and files `public.json` names          | `Research.ask` and `mayOpen`, `test/research-pages.test.ts`                     |
+| A person sees what outsiders will get before sharing research         | `what-people-get.tsx`, `verify/journeys/research.spec.ts`                       |
+| Research is only shared once it has a page of its own                 | `HAS_A_PAGE` in `src/artifacts/store.ts`, `test/research.test.ts`               |
+| Stored files never run, and most only download                        | `src/server/research-pages.ts`, `test/research.test.ts`                         |
+| Deleted research stays deleted, late writes and uploads included      | `ERASED` in `database.ts`, `databases_to_erase`, `test/research.test.ts`        |
+| No deploy can drop the research databases                             | `RemovalPolicy.protect` on the Worker, `tools/deploy.test.ts`                   |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |
 | Pages reach only their own files and a short library list             | `verify/journeys/locked-down.spec.ts`                                           |
 | Going online needs a sign-in, two addresses and a real link key       | `deploy/artifax.run.ts` refuses without them, `tools/deploy.test.ts`            |
@@ -88,6 +97,9 @@ none of those can decide it.
 - Someone with a public link sees the page and nothing of artifax: no names, comments or bridge. Slides add their own two
   buttons, because nothing else could present them.
 - A pinned artifact is pinned for the whole team, whoever made it. It has nothing to do with the pins on comments.
+- Research is a plain place for tables and files. Agents choose the tables, and a page can show them any way at all. Saved
+  views, notes, undo and writing from pages were left out on purpose.
+- Rows never show up in search. Search covers titles and page text.
 - artifax doesn't know about clients, folders or tags. A dashboard that does keeps its own list of artifact ids.
 - There is no version history, on purpose.
 - Tool descriptions and errors in `src/server/agent.ts` and `model.ts` are the only manual an agent gets. Say what to do next.

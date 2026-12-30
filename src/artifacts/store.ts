@@ -79,10 +79,7 @@ export class ArtifactStore extends Context.Service<
     create(input: CreateInput): Effect.Effect<Artifact, SaveFailure>;
     save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
-    setPublic(
-      id: string,
-      isPublic: boolean,
-    ): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
+    setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPinned(id: string, isPinned: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
     findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;

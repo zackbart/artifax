@@ -139,3 +139,89 @@ export const springPlan = {
 `,
   "images/logo.svg": logo("#1d3b2e"),
 };
+
+const TOWNS = ["Ashford", "Dover", "Hythe", "Margate"];
+const FIRST = ["Ridge", "Slate", "Copper", "Hollow", "Bright", "Stone", "Harbor", "Fern"];
+const LAST = ["& Co", "Brothers", "Roofing", "Tiles"];
+
+export const roofers = Array.from({ length: 120 }, (_, index) => ({
+  name: `${FIRST[index % FIRST.length]} ${LAST[Math.floor(index / FIRST.length) % LAST.length]}`,
+  town: TOWNS[(index * 7) % TOWNS.length],
+  price: 140 + ((index * 37) % 160),
+  quote: index === 3 ? null : `They said they could start in ${1 + (index % 9)} weeks.`,
+  photo: index % 2 === 0 ? "photos/slate.png" : "photos/tile.png",
+  notes: index === 0 ? `Called twice. ${"They only work on slate, and only in dry weather. ".repeat(60)}The end.` : "",
+}));
+
+export const rooferSite = {
+  "index.html": `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Roofers</title>
+<link rel="stylesheet" href="assets/site.css">
+<header><h1>Roofers near us</h1><nav><a href="pages/towns.html">By town</a></nav></header>
+<form><label>Town <select name="town"><option value="">Choose a town</option></select></label>
+<label>Under $<input name="under" type="number" value="300" step="20"></label></form>
+<p id="summary"></p>
+<ul id="results"></ul>
+<script type="module" src="assets/app.js"></script>
+</html>`,
+  "pages/towns.html": `<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>By town</title>
+<link rel="stylesheet" href="../assets/site.css">
+<header><h1>By town</h1><nav><a href="../index.html">Everyone</a></nav></header>
+<table><tbody></tbody></table>
+<script type="module" src="../assets/towns.js"></script>`,
+  "assets/site.css": `body { margin: 0; font: 17px/1.5 system-ui; color: #1d2b24; background: #f7f4ec }
+header { display: flex; align-items: baseline; justify-content: space-between; padding: 40px 6vw 16px }
+h1 { margin: 0; font: 700 40px/1.1 Georgia }
+a { color: #b5622d }
+form, #summary, table { margin: 0 6vw 16px }
+form { display: flex; flex-wrap: wrap; gap: 16px }
+select, input { padding: 8px; font: inherit }
+ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; margin: 0; padding: 0 6vw 60px; list-style: none }
+li img { display: block; width: 100%; height: 130px; object-fit: cover; border-radius: 8px }
+td { padding: 6px 24px 6px 0 }`,
+  "assets/data.js": `export const towns = async () => (await research.query("towns")).rows;
+export const inTown = async (town, under) => (await research.query("by-town", [town, under])).rows;`,
+  "assets/app.js": `import { inTown, towns } from "./data.js";
+const form = document.querySelector("form");
+const kept = new URLSearchParams(location.search);
+const show = async () => {
+  const town = form.town.value;
+  const found = town === "" ? [] : await inTown(town, Number(form.under.value));
+  document.querySelector("#summary").textContent = town === "" ? "Pick a town to start." : found.length + " roofers in " + town;
+  document.querySelector("#results").replaceChildren(...found.map(({ name, price, photo }) => {
+    const item = document.createElement("li");
+    const picture = Object.assign(new Image(), { src: research.file(photo), alt: "" });
+    const words = document.createElement("p");
+    words.textContent = name + ", $" + price;
+    item.append(picture, words);
+    return item;
+  }));
+};
+for (const { town } of await towns()) form.town.add(new Option(town, town));
+form.town.value = kept.get("town") ?? "";
+form.under.value = kept.get("under") ?? "300";
+form.addEventListener("submit", (event) => event.preventDefault());
+form.addEventListener("input", () => {
+  history.replaceState(null, "", "?" + new URLSearchParams(new FormData(form)));
+  void show();
+});
+await show();`,
+  "assets/towns.js": `import { towns } from "./data.js";
+for (const { town, roofers, cheapest } of await towns()) {
+  const row = document.querySelector("tbody").insertRow();
+  for (const words of [town, roofers + " roofers", "from $" + cheapest]) row.insertCell().textContent = words;
+}`,
+  "public.json": JSON.stringify({
+    queries: {
+      "towns": "SELECT town, count(*) AS roofers, min(price) AS cheapest FROM roofers GROUP BY town ORDER BY town",
+      "by-town": "SELECT name, price, photo FROM roofers WHERE town = ? AND price < ? ORDER BY price",
+    },
+    files: ["photos/"],
+  }),
+};

@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import type { ArtifactNotFound, FileNotFound, StorageFailure } from "../artifacts/model.ts";
 import { ResearchRefused, Value } from "../research/model.ts";
-import { ResearchFiles } from "../research/store.ts";
-import { checkPath, type Reader, Research } from "./research.ts";
+import type { ResearchFiles } from "../research/store.ts";
+import { checkPath, type Reader, type Research } from "./research.ts";
 import { typeOf } from "./types.ts";
 
 const LONGEST_QUESTION = 3_000_000;
@@ -49,7 +49,9 @@ const rangeIn = (header: string | null) => (size: number) => {
   const [, first = "", last = ""] = /^bytes=(\d*)-(\d*)$/.exec(header ?? "") ?? [];
   if (first === "") {
     const suffix = Number(last);
-    return last === "" || suffix === 0 ? undefined : { offset: Math.max(0, size - suffix), length: Math.min(size, suffix) };
+    return last === "" || suffix === 0
+      ? undefined
+      : { offset: Math.max(0, size - suffix), length: Math.min(size, suffix) };
   }
   const offset = Number(first);
   const end = last === "" ? size : Math.min(size, Number(last) + 1);
@@ -148,7 +150,8 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
           if (!isRead) return plain(405, "Pages can only read.");
           if (path === "list") return yield* list(request, id, reader);
           const [, file] = /^files\/(.+)$/s.exec(path) ?? [];
-          if (file === undefined || !(yield* research.mayOpen(id, reader, file))) return plain(404, "There is no such file.");
+          if (file === undefined || !(yield* research.mayOpen(id, reader, file)))
+            return plain(404, "There is no such file.");
           return yield* serveFile(request, id, file, showFor(new URL(request.url).searchParams));
         }),
       ),

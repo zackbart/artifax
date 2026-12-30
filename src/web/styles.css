@@ -683,6 +683,256 @@ a {
   cursor: default;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.data {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.shelf {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  width: 14rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--rule);
+}
+
+.shelf .button {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.shelf .button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf .button[aria-pressed="true"] {
+  background: var(--soft);
+}
+
+.data small {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.sheet {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.rows {
+  overflow: auto;
+}
+
+.rows table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+}
+
+.rows :is(th, td) {
+  max-width: 22rem;
+  padding: 0.4375rem 0.75rem;
+  overflow: hidden;
+  border-bottom: 1px solid var(--rule);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rows thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  font-weight: 600;
+}
+
+.rows tbody th {
+  font-weight: 400;
+}
+
+.rows tbody tr {
+  position: relative;
+}
+
+.rows tbody tr:hover,
+.rows tbody tr[data-open="true"] {
+  background: var(--soft);
+}
+
+.nothing {
+  color: var(--muted);
+}
+
+.row-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.row-button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.row-button:focus-visible {
+  outline: none;
+}
+
+.row-button:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.sheet > footer {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.sheet > footer span {
+  flex: 1;
+}
+
+.whole-row {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  width: 26rem;
+}
+
+.whole-row header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+}
+
+.whole-row h2 {
+  font-size: inherit;
+}
+
+.whole-row dl {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0.25rem 1rem 1.5rem;
+}
+
+.whole-row dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.whole-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.stored {
+  display: block;
+  padding: 1rem var(--gutter) 3rem;
+  overflow-y: auto;
+}
+
+.trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 0.5rem -0.75rem;
+}
+
+.trail .button + .button::before {
+  margin-inline: -0.5rem 0.75rem;
+  color: var(--muted);
+  content: "/";
+}
+
+.stored ul {
+  max-width: 48rem;
+  list-style: none;
+}
+
+.stored li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 5rem;
+  gap: 1rem;
+  align-items: center;
+  min-height: 2.5rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.875rem;
+}
+
+.stored li > :first-child {
+  justify-self: start;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.stored li .button:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.stored a {
+  text-decoration: none;
+}
+
+.stored a:hover {
+  text-decoration: underline;
+}
+
+.stored li a + small + a {
+  color: var(--muted);
+  text-align: end;
+}
+
+.gets {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gets ul {
+  display: grid;
+  gap: 0.375rem;
+  padding-inline-start: 1.125rem;
+}
+
+.gets li {
+  overflow-wrap: anywhere;
+}
+
 .way-out {
   position: absolute;
   top: 0.75rem;
@@ -739,12 +989,50 @@ a {
     font-size: 1rem;
   }
 
+  .data {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shelf {
+    display: flex;
+    width: auto;
+    padding: 0.5rem;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .shelf .button {
+    flex: none;
+    gap: 0.375rem;
+  }
+
+  .sheet:not(.stored) {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rows :is(th, td) {
+    max-width: 14rem;
+  }
+
+  .whole-row {
+    grid-row: 3;
+    grid-column: 1;
+    width: auto;
+  }
+
   .viewer .bar {
     flex-wrap: wrap;
   }
 
   .viewer .bar h1 {
     flex-basis: calc(100% - 3rem);
+  }
+
+  .viewer .bar:not(:has(> .button:not(.more))) h1 {
+    flex-basis: 0;
   }
 
   .viewer .status:not(:has(button, .notable)) + .button {

@@ -118,16 +118,22 @@ test("an agent finds every action described, and only reading is marked safe", a
   const destructive = tools.filter((tool) => tool.annotations?.destructiveHint !== false).map((tool) => tool.name);
   expect(client.getInstructions()).toContain("artifax keeps web pages");
   expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+    "add_research_files",
+    "change_research",
     "copy_artifact",
     "create_artifact",
     "create_upload_link",
     "delete_artifact",
+    "delete_research_files",
     "edit_artifact",
     "list_artifacts",
     "list_comments",
+    "list_research_files",
     "look_at_artifact",
     "pin_artifact",
+    "query_research",
     "read_artifact",
+    "read_research_file",
     "reply_to_comment",
     "search_artifacts",
     "update_artifact",
@@ -135,12 +141,18 @@ test("an agent finds every action described, and only reading is marked safe", a
   expect(safe.toSorted()).toEqual([
     "list_artifacts",
     "list_comments",
+    "list_research_files",
     "look_at_artifact",
+    "query_research",
     "read_artifact",
+    "read_research_file",
     "search_artifacts",
   ]);
   expect(destructive.filter((name) => !safe.includes(name)).toSorted()).toEqual([
+    "add_research_files",
+    "change_research",
     "delete_artifact",
+    "delete_research_files",
     "edit_artifact",
     "update_artifact",
   ]);

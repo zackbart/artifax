@@ -124,8 +124,7 @@ export const artifactsLayer = HttpApiBuilder.group(
         research
           .check(params.id)
           .pipe(Effect.andThen(stored.list(params.id, query)), Effect.catchTag("StorageFailure", Effect.die)),
-      researchSharing: ({ params }) =>
-        research.sharing(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+      researchSharing: ({ params }) => research.sharing(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       threads: ({ params }) => comments.list(params.id).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       startThread: Effect.fnUntraced(
         function* ({ params, payload }) {

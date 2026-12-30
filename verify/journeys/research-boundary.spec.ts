@@ -42,7 +42,10 @@ test("a sealed page reads its own research, and only that", async ({ page, agent
   await agent.call("update_artifact", {
     id,
     basedOn: 1,
-    files: [{ path: "deep/er/probe.html", text: probe(url, other.id) }, { path: "index.html", text: probe(url, other.id) }],
+    files: [
+      { path: "deep/er/probe.html", text: probe(url, other.id) },
+      { path: "index.html", text: probe(url, other.id) },
+    ],
   });
   await page.goto(`/a/${id}`);
   const seen = pageContent(page).getByRole("listitem");
