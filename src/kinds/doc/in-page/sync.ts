@@ -1,8 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import type { DocState } from "../../../bridge/messages.ts";
+import { LONGEST_DOC } from "../../../limits.ts";
 import { bringIn } from "../text/bring-in.ts";
 import { type Known, nodesIn, recognize, type Written, writeDoc } from "../text/doc.ts";
-import { merge, type Side } from "../text/merge.ts";
+import { linesChanged, merge, type Side } from "../text/merge.ts";
 
 const SAVE_AFTER_MS = 700;
 const SAVE_AT_LEAST_EVERY_MS = 3_000;
@@ -12,6 +13,7 @@ interface Host {
   readonly read: () => Promise<string>;
   readonly save: (was: string, now: string) => void;
   readonly state: (state: DocState) => void;
+  readonly tooLong: () => void;
   readonly clashed: (by: string) => void;
   readonly settled: () => void;
   readonly broughtIn: (by: string, undo: () => boolean) => void;
@@ -25,6 +27,7 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
   let theirs: string | undefined;
   let lastBy = "Someone";
   let isWaiting = false;
+  let isTooLong = false;
   let timer: number | undefined;
   let waitingSince: number | undefined;
 
@@ -34,6 +37,14 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     shared = own.text;
     known = own.known;
     unanswered = [];
+  };
+
+  const landedIn = (latest: string) => {
+    if (latest === shared || unanswered.length === 0) return undefined;
+    const [closest] = unanswered
+      .map((own) => ({ own, away: linesChanged(own.text, latest) }))
+      .toSorted((a, b) => a.away - b.away);
+    return closest !== undefined && closest.away < linesChanged(shared, latest) ? closest.own : undefined;
   };
 
   const show = (merged: string, isUndoable: boolean) => {
@@ -47,6 +58,13 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     if (saving !== undefined || theirs !== undefined) return;
     waitingSince = undefined;
     const next = written();
+    if (Math.max(shared.length, next.text.length) > LONGEST_DOC) {
+      isTooLong = true;
+      host.state("failed");
+      return host.tooLong();
+    }
+    if (isTooLong) host.settled();
+    isTooLong = false;
     if (next.text === shared) return host.state("saved");
     saving = next;
     host.state("saving");
@@ -80,7 +98,8 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
         return true;
       });
     }
-    saveSoon();
+    if (merged === latest) save();
+    else saveSoon();
   };
 
   const pull = async () => {
@@ -91,17 +110,16 @@ export const syncDoc = (editor: Editor, text: string, host: Host) => {
     isWaiting = false;
     try {
       const latest = await host.read();
-      const own = unanswered.find((attempt) => attempt.text === latest);
-      if (saving !== undefined) isWaiting = true;
-      else if (own !== undefined && theirs === undefined) {
-        landed(own);
-        saveSoon();
-      } else if (latest !== shared) bringInTheirs(latest);
-      else if (theirs !== undefined) {
-        theirs = undefined;
-        host.settled();
-        saveSoon();
+      if (saving !== undefined) {
+        isWaiting = true;
+        return;
       }
+      const own = landedIn(latest);
+      if (own !== undefined) landed(own);
+      if (latest !== shared) return bringInTheirs(latest);
+      if (theirs !== undefined) host.settled();
+      theirs = undefined;
+      save();
     } catch {
       window.setTimeout(() => void pull(), TRY_AGAIN_AFTER_MS);
     }

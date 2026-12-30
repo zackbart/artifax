@@ -46,7 +46,8 @@ export const agentFor = ({ url, headers = {}, fetch }: AgentOptions) => {
     connected,
     call,
     look: async (args: Record<string, unknown>) => {
-      const { content } = await attempt("look_at_artifact", args);
+      const { content, isError } = await attempt("look_at_artifact", args);
+      if (isError === true) throw new Error(`look_at_artifact refused: ${JSON.stringify(content)}`);
       const [first, ...rest] = content;
       if (first?.type !== "text") throw new Error("look_at_artifact answered without words");
       const pictures = rest.flatMap((part) => (part.type === "image" ? [part.data] : []));

@@ -1,6 +1,7 @@
 import type { Anchor, Around } from "../comments/model.ts";
 import {
   aroundOf,
+  EXACT_PLACE,
   type Letters,
   lettersIn,
   likeness,
@@ -123,11 +124,12 @@ const locatePart = (letters: Letters, { selector, tag, text, around }: Anchor): 
   if (text === "") return home && { target: home, changed: false };
 
   const score = (part: Element) => likeness(aroundElement(letters, part), around);
+  const homeScore = home === undefined ? -1 : score(home);
+  if (home !== undefined && homeScore === EXACT_PLACE && says(home, text)) return { target: home, changed: false };
   const saying = [...document.getElementsByTagName(tag)].filter((part) => says(part, text));
   const best = bestOf(saying.map((target) => ({ target, score: score(target) })));
   if (best === undefined) return asChanged;
   const isUnmistakable = saying.length === 1 && isDistinctive(text);
-  const homeScore = home === undefined ? -1 : score(home);
   if (home !== undefined && homeScore >= best.score) {
     if (saying.includes(home)) return { target: home, changed: false };
     if (homeScore >= SAME_SIDE || !isUnmistakable) return asChanged;

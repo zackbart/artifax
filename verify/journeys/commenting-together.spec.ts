@@ -86,7 +86,7 @@ test("a new version waits while you write, and keeps you on the file you're read
   await content.getByRole("heading").click();
   await page.getByLabel("Write a comment").fill("Say more");
   await agent.save(report, files("All the details"));
-  await expect(page.getByRole("button", { name: "Show the new version" })).toBeVisible();
+  await expect(page.getByText("There's a new version. Finish here to see it.")).toBeVisible();
   await expect(content.getByRole("heading", { name: "Details", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(content.getByRole("heading", { name: "All the details" })).toBeVisible();

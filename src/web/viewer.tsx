@@ -58,12 +58,18 @@ export function Viewer({ id }: { readonly id: string }) {
     client.setQueryData(queryKey, current);
     setShown(current);
   };
-  const writing = useWriting(id, frame, { page, paused: show.presenting, onSaved: showSaved });
-  const doc = useDoc(id, frame, { shown, page, onSaved: showSaved });
+  const writing = useWriting(id, frame, {
+    page,
+    paused: show.presenting,
+    save: shown?.save ?? 0,
+    onSaved: showSaved,
+    onOutOfDate: () => setInUse(false),
+  });
+  const doc = useDoc(id, frame, { shown, page, address: latest.data?.contentUrl ?? "", onSaved: showSaved });
   const isDeck = shown?.main === "deck.json";
   const keepsItsPlace = isDeck || shown?.main === "board.json";
-  const isBusy =
-    (inUse && !keepsItsPlace) || show.presenting || picking || comments.draft !== undefined || writing.isWriting;
+  const isMidway = picking || comments.draft !== undefined || writing.isWriting;
+  const isBusy = (inUse && !keepsItsPlace) || show.presenting || isMidway;
 
   const open = (artifact: OpenArtifact) => {
     const isStillSaved = artifact.files.some(({ path }) => path === page.path);
@@ -136,12 +142,18 @@ export function Viewer({ id }: { readonly id: string }) {
         <Wordmark />
         <h1>{title}</h1>
         <output className="status">
-          {newer ? (
+          {newer && isMidway ? (
+            <span className="notable">There's a new version. Finish here to see it.</span>
+          ) : newer ? (
             <Button onClick={() => setInUse(false)}>Show the new version</Button>
           ) : (
             latest.data !== undefined &&
             !gone &&
-            (doc.state === "saved" ? <History artifact={latest.data} /> : <span>{NOT_YET_SAVED[doc.state]}</span>)
+            (doc.state === "saved" ? (
+              <History artifact={latest.data} />
+            ) : (
+              <span className="notable">{NOT_YET_SAVED[doc.state]}</span>
+            ))
           )}
         </output>
         {copyFailed && <p role="alert">The copy didn't work. Try again.</p>}

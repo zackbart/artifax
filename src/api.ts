@@ -1,6 +1,15 @@
 import { Context, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema } from "effect/http-api";
-import { Artifact, ArtifactNotFound, ArtifactWithFiles, InvalidSave, Words, WordsNotFound } from "./artifacts/model.ts";
+import {
+  Artifact,
+  ArtifactNotFound,
+  ArtifactWithFiles,
+  Busy,
+  InvalidSave,
+  WordChange,
+  Words,
+  WordsNotFound,
+} from "./artifacts/model.ts";
 import { Anchor, InvalidComment, Thread, ThreadNotFound } from "./comments/model.ts";
 
 export class Viewer extends Context.Service<Viewer, { readonly author: string; readonly throughAgent: boolean }>()(
@@ -43,7 +52,7 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       params: { id: Schema.String },
       payload: Schema.Struct({ title: Schema.String }),
       success: Artifact,
-      error: [ArtifactNotFound, InvalidSave],
+      error: [ArtifactNotFound, InvalidSave, Busy],
     }),
     HttpApiEndpoint.put("setPublic", "/artifacts/:id/public", {
       params: { id: Schema.String },
@@ -59,9 +68,9 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
     }),
     HttpApiEndpoint.put("changeWords", "/artifacts/:id/words", {
       params: { id: Schema.String },
-      payload: Schema.Struct({ ...Words.fields, to: Schema.String }),
+      payload: WordChange,
       success: Artifact,
-      error: [ArtifactNotFound, InvalidSave, WordsNotFound],
+      error: [ArtifactNotFound, InvalidSave, WordsNotFound, Busy],
     }),
     HttpApiEndpoint.post("startDoc", "/docs", { success: Artifact }),
     HttpApiEndpoint.put("saveDoc", "/artifacts/:id/doc", {
@@ -74,7 +83,7 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       params: { id: Schema.String, name: Schema.String },
       payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
       success: Schema.Struct({ path: Schema.String, artifact: Artifact }),
-      error: [ArtifactNotFound, InvalidSave],
+      error: [ArtifactNotFound, InvalidSave, Busy],
     }),
     HttpApiEndpoint.get("threads", "/artifacts/:id/threads", {
       params: { id: Schema.String },

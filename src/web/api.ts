@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactWithFiles, Words } from "../artifacts/model.ts";
+import type { Artifact, ArtifactWithFiles, WordChange, Words } from "../artifacts/model.ts";
 import type { Anchor, Thread } from "../comments/model.ts";
 
 export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string; readonly publicLink: string | null };
@@ -12,6 +12,8 @@ class ApiError extends Error {
 }
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
+
+export const isOutOfDate = (error: unknown) => error instanceof ApiError && error.status === 409;
 
 const call = async <A>(path: string, init: RequestInit): Promise<A> => {
   const response = await fetch(`/api${path}`, init);
@@ -41,7 +43,7 @@ export const setPublic = (id: string, isPublic: boolean) =>
 export const findWords = async (id: string, words: Words) =>
   (await send<{ readonly found: boolean }>("POST", `${artifactPath(id)}/words/find`, words)).found;
 
-export const changeWords = (id: string, change: Words & { readonly to: string }) =>
+export const changeWords = (id: string, change: WordChange) =>
   send<Artifact>("PUT", `${artifactPath(id)}/words`, change);
 
 export const startDoc = () => send<Artifact>("POST", "/docs", {});

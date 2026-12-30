@@ -519,10 +519,18 @@ a {
     flex-basis: calc(100% - 3rem);
   }
 
-  .viewer .status:not(:has(button)),
-  .viewer .status > span,
+  .viewer .status:not(:has(button, .notable)),
+  .viewer .status > span:not(.notable),
   .viewer .wordmark span,
   .viewer .creator {
+    display: none;
+  }
+}
+
+@media print {
+  .viewer .bar,
+  .viewer .panel,
+  .viewer .pins {
     display: none;
   }
 }

@@ -37,4 +37,7 @@ export const visiblePart = (target: Element | Range): Rect | null => {
 };
 
 export const bringIntoView = (target: Element | Range) =>
-  elementOf(target)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  elementOf(target)?.scrollIntoView({
+    block: "center",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });

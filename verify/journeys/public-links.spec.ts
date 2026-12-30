@@ -82,19 +82,26 @@ test("a client can present shared slides and save them, without artifax around t
   await outside.close();
 });
 
-test("a client on a phone can present without full screen", async ({ page, agent, browser }) => {
-  const { id } = await agent.create("Spring pitch", pitch);
-  await page.goto(`/a/${id}`);
-  const outside = await browser.newContext({ viewport: { width: 360, height: 740 } });
-  const client = await outside.newPage();
-  await client.addInitScript(() => (Element.prototype.requestFullscreen = async () => Promise.reject(new Error("no"))));
-  await client.goto(await share(page));
-  await client.getByRole("button", { name: "Present" }).click();
-  await client.mouse.click(300, 370);
-  await expect(client.locator("#plan")).toBeVisible();
-  await client.screenshot({ path: ".verify/proof/public-slides/3-phone.png" });
-  await client.getByRole("button", { name: "Done" }).click();
-  await expect(client.locator("#cover")).toBeVisible();
-  await expect(client.getByRole("button", { name: "Present" })).toBeVisible();
-  await outside.close();
-});
+for (const { phone, isThere } of [
+  { phone: "refuses", isThere: true },
+  { phone: "doesn't have", isThere: false },
+])
+  test(`a client on a phone that ${phone} full screen can still present`, async ({ page, agent, browser }) => {
+    const { id } = await agent.create("Spring pitch", pitch);
+    await page.goto(`/a/${id}`);
+    const outside = await browser.newContext({ viewport: { width: 360, height: 740 } });
+    const client = await outside.newPage();
+    await client.addInitScript((isThere) => {
+      const refuse = isThere ? () => Promise.reject(new Error("no")) : undefined;
+      Object.assign(Element.prototype, { requestFullscreen: refuse });
+    }, isThere);
+    await client.goto(await share(page));
+    await client.getByRole("button", { name: "Present" }).click();
+    await client.mouse.click(300, 370);
+    await expect(client.locator("#plan")).toBeVisible();
+    await client.screenshot({ path: ".verify/proof/public-slides/3-phone.png" });
+    await client.getByRole("button", { name: "Done" }).click();
+    await expect(client.locator("#cover")).toBeVisible();
+    await expect(client.getByRole("button", { name: "Present" })).toBeVisible();
+    await outside.close();
+  });

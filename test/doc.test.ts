@@ -110,6 +110,29 @@ test("a save never lands on words someone else has changed", async () => {
   expect((await write(page.id, "", "x")).saved).toBe(false);
 });
 
+test("a doc's links only open safe addresses", async () => {
+  const { id } = await alice.create("Links", {
+    "doc.md":
+      "[a](&#1;javascript:x) [b](JaVaScRiPt:x) [c](data:text/html,x) [d](https://a.example/?q=b:c) [e](notes.pdf)\n",
+  });
+  const html = await (await open(id)).text();
+  expect([...html.matchAll(/ href="([^"]*)">/g)].slice(1).map(([, href]) => href)).toEqual([
+    "",
+    "",
+    "",
+    "https://a.example/?q=b:c",
+    "notes.pdf",
+  ]);
+});
+
+test("an agent told no is told what to do instead", async () => {
+  const { id } = await alice.create("Plan", { "doc.md": "Hi\n" });
+  const edits = [{ find: "Hi", replace: "Hello" }];
+  expect(await alice.refusal("edit_artifact", { id, path: "index.html", edits })).toContain("change doc.md instead");
+  expect(await alice.refusal("update_artifact", { id, basedOn: 99, title: "New" })).toContain("there is no save 99");
+  expect(await alice.refusal("create_artifact", { title: "  ", files: [] })).toContain("The title needs between 1");
+});
+
 test("an agent changes a few words, all of them or none", async () => {
   const { id, save } = await alice.create("Plan", { "doc.md": "Call Sam. Call Kim.\n\nCosts $1.\n" });
   const edit = (...edits: ReadonlyArray<readonly [find: string, replace: string]>) => ({
@@ -122,6 +145,10 @@ test("an agent changes a few words, all of them or none", async () => {
   );
   expect(await alice.refusal("edit_artifact", edit(["Costs", "Is"], ["Pay", "x"]))).toContain('doesn\'t have "Pay"');
   expect(await textOf(id)).toBe("Call Sam. Call Kim.\n\nCosts $1.\n");
+
+  expect(await alice.refusal("edit_artifact", edit(["l", "x"]))).toContain('"l" 4 times');
+  const banana = await alice.create("Fruit", { "doc.md": "banana\n" });
+  expect(await alice.refusal("edit_artifact", { ...edit(["ana", "x"]), id: banana.id })).toContain('"ana" 2 times');
 
   const [first] = await Promise.all([
     alice.call<Saved>("edit_artifact", edit(["$1", "$& and $2"], ["Call Kim", "Phone Kim"])),

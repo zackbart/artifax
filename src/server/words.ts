@@ -7,8 +7,9 @@ type TextNode = DefaultTreeAdapterTypes.TextNode;
 const NOT_SHOWN = ["script", "style", "noscript", "template"];
 
 const TAG_START = /<[a-z/!?]/i;
-const SPACE_BEFORE = /^(?:\s|&nbsp;)+/;
-const SPACE_AFTER = /(?:\s|&nbsp;)+$/;
+const SPACE = String.raw`(?:\s|&(?:nbsp|#0*(?:9|10|13|32|160)|#x0*(?:9|a|d|20|a0));)+`;
+const SPACE_BEFORE = new RegExp(`^${SPACE}`, "i");
+const SPACE_AFTER = new RegExp(`${SPACE}$`, "i");
 
 const childrenOf = (node: Node) => ("childNodes" in node && !NOT_SHOWN.includes(node.nodeName) ? node.childNodes : []);
 
@@ -33,12 +34,7 @@ const fragmentOf = (source: string) =>
 const saysExactly = (source: string, words: string) => {
   const { childNodes } = parseFragment(source);
   const [only] = childNodes;
-  return (
-    childNodes.length === 1 &&
-    only !== undefined &&
-    defaultTreeAdapter.isTextNode(only) &&
-    only.value.trim() === words.trim()
-  );
+  return childNodes.length === 1 && only !== undefined && defaultTreeAdapter.isTextNode(only) && only.value === words;
 };
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
@@ -48,8 +44,8 @@ export const findWords = (source: string, isFragment: boolean, { words, nth, of 
   const place = same.length === of ? same[nth]?.sourceCodeLocation : undefined;
   if (place == null || words.trim() === "") return undefined;
   const [written = ""] = source.slice(place.startOffset, place.endOffset).split(TAG_START, 1);
-  if (!saysExactly(written, words)) return undefined;
   const start = place.startOffset + (SPACE_BEFORE.exec(written)?.[0].length ?? 0);
   const end = place.startOffset + written.length - (SPACE_AFTER.exec(written)?.[0].length ?? 0);
+  if (!saysExactly(source.slice(start, end), words.trim())) return undefined;
   return (to: string) => source.slice(0, start) + escape(to) + source.slice(end);
 };

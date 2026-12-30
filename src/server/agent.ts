@@ -4,24 +4,28 @@ import { Viewer } from "../api.ts";
 import {
   type Artifact,
   ArtifactNotFound,
+  Busy,
   EditRefused,
   FileNotFound,
   InvalidSave,
-  MAX_FILE_BYTES,
+  NotText,
   SaveConflict,
   UploadExpired,
 } from "../artifacts/model.ts";
 import { KIND_NAMES, MAIN_FILES } from "../artifacts/main-file.ts";
+import { checkChange, checkNew } from "../artifacts/checks.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
+import { textIn } from "../artifacts/text.ts";
 import { agentName, writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
 import { type Browser, takePictures } from "./camera.ts";
 import { Content } from "./content.ts";
-import { openFile } from "./open-file.ts";
+import { openFile, openWhole } from "./open-file.ts";
 import { rewriteIn } from "./rewrite.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
+import { BIGGEST_FILE } from "../limits.ts";
 
 export const AGENT_PATH = "/agent/mcp";
 
@@ -36,6 +40,7 @@ After creating or updating one, fix anything listed in problems, look at it with
 const FILES = `Each file is a relative path with its text, an upload from create_upload_link, or the artifact to copy it from. Link between files with relative paths such as css/site.css. Pages run scripts, but can't call the internet or load anything from outside except libraries from cdnjs, jsDelivr and unpkg, and Google Fonts. Save images and data as files.`;
 
 const MOST_EDITS = 50;
+const LONGEST_READ = 2_000_000;
 
 const Id = Schema.String.annotate({ description: "The artifact's id, which is also the last part of its link" });
 const Path = Schema.String.annotate({ description: "A relative path such as css/site.css" });
@@ -72,9 +77,9 @@ const Saved = Schema.Struct({
   }),
 });
 
-class NotText extends Schema.TaggedError<NotText>()("NotText", { path: Schema.String }) {
+class TooBigToRead extends Schema.TaggedError<TooBigToRead>()("TooBigToRead", { path: Schema.String }) {
   override get message() {
-    return `${this.path} isn't text, so it can't be read here. To change it, save a new file at the same path.`;
+    return `${this.path} is over ${LONGEST_READ / 1_000_000} MB, which is too long to read here.`;
   }
 }
 
@@ -100,7 +105,7 @@ const ReadArtifact = Tool.make("read_artifact", {
       Schema.Struct({ path: Schema.String, size: Schema.Int, text: Schema.optionalKey(Schema.String) }),
     ),
   }),
-  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText]),
+  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText, TooBigToRead]),
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.OpenWorld, false);
@@ -158,7 +163,7 @@ const EditArtifact = Tool.make("edit_artifact", {
     ).check(Schema.isMinLength(1), Schema.isMaxLength(MOST_EDITS)),
   }),
   success: Saved,
-  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText, EditRefused, InvalidSave, UploadExpired]),
+  failure: Schema.Union([ArtifactNotFound, FileNotFound, NotText, EditRefused, InvalidSave, UploadExpired, Busy]),
   dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
@@ -199,7 +204,7 @@ const DeleteArtifact = Tool.make("delete_artifact", {
   .annotate(Tool.OpenWorld, false);
 
 const CreateUploadLink = Tool.make("create_upload_link", {
-  description: `Get a link for sending images and other files that aren't text, or are too long to write out. Send each file with: curl --upload-file logo.png "<link>". Each one answers with its own {"upload": "..."}, to use once in create_artifact or update_artifact within an hour. The link works for 15 minutes and for any number of files, up to ${MAX_FILE_BYTES / 1024 / 1024} MB each.`,
+  description: `Get a link for sending images and other files that aren't text, or are too long to write out. Send each file with: curl --upload-file logo.png "<link>". Each one answers with its own {"upload": "..."}, to use once in create_artifact or update_artifact within an hour. The link works for 15 minutes and for any number of files, up to ${BIGGEST_FILE / 1024 / 1024} MB each.`,
   success: Schema.Struct({ link: Schema.String }),
 })
   .annotate(Tool.Destructive, false)
@@ -251,7 +256,15 @@ const ReplyToComment = Tool.make("reply_to_comment", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false);
 
+const NOT_CHECKED =
+  "It was saved, but artifax couldn't check it for problems. Don't save it again. Look at it instead.";
 const MOST_SHOWN = 80;
+
+const timesIn = (text: string, find: string) => {
+  let times = 0;
+  for (let at = text.indexOf(find); at !== -1; at = text.indexOf(find, at + 1)) times += 1;
+  return times;
+};
 
 const edited =
   (path: string, edits: ReadonlyArray<{ readonly find: string; readonly replace: string }>) => (text: string) =>
@@ -259,7 +272,7 @@ const edited =
       edits,
       () => text,
       (current, { find, replace }) => {
-        const times = current.split(find).length - 1;
+        const times = timesIn(current, find);
         if (times === 1) return Effect.succeed(current.replace(find, () => replace));
         const said = JSON.stringify(find.length > MOST_SHOWN ? `${find.slice(0, MOST_SHOWN)}…` : find);
         return new EditRefused({
@@ -329,10 +342,19 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
 
       const oneAtATime = yield* Semaphore.make(1);
       const open = openFile(store);
+      const openAll = openWhole(store);
       const rewrite = rewriteIn(store);
+      const explainMissing = Effect.fnUntraced(function* (missing: FileNotFound) {
+        const { main } = yield* store.get(missing.id);
+        if (!KINDS[main].makes.includes(missing.path)) return yield* missing;
+        return yield* new EditRefused({
+          message: `Nothing was saved. artifax makes ${missing.path} from ${main}, so change ${main} instead.`,
+        });
+      });
       const copyFile = ({ path, from, file = path }: { path: string; from: string; file?: string }) =>
         open(from, file).pipe(
-          Effect.flatMap(({ body }) => Effect.promise(() => new Response(body).bytes())),
+          Effect.flatMap(({ body }) => body),
+          Effect.flatMap((body) => Effect.promise(() => new Response(body).bytes())),
           Effect.flatMap((bytes) => store.upload(bytes)),
           Effect.map(({ key }) => ({ path, upload: key })),
           Effect.catchTag(
@@ -356,32 +378,17 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           { concurrency: 6 },
         );
 
-      const saved = Effect.fnUntraced(
+      const checked = Effect.fnUntraced(
         function* (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) {
-          const current = yield* store.get(artifact.id);
-          const kind = KINDS[current.main];
-          const paths = [
-            ...kind.sources(current.files.map(({ path }) => path)),
-            ...changed.map(({ path }) => path).filter(isHtml),
-          ];
-          const texts = yield* store.texts(artifact.id, paths);
-          return yield* Effect.promise(() => kind.problems({ artifact: current, texts }));
+          const { kind, ...opened } = yield* openAll(artifact.id, changed.map(({ path }) => path).filter(isHtml));
+          return yield* Effect.promise(() => kind.problems(opened));
         },
-        (problems, artifact) =>
-          problems.pipe(
-            Effect.catchTag("ArtifactNotFound", () => Effect.succeed([])),
-            Effect.map((found) => ({ ...summary(artifact), problems: found })),
-          ),
+        Effect.catchTag("ArtifactNotFound", () => Effect.succeed([])),
+        Effect.catchCause((cause) => Effect.logError(cause).pipe(Effect.as([NOT_CHECKED]))),
       );
 
-      const readText = Effect.fnUntraced(function* (id: string, path: string) {
-        const { body } = yield* open(id, path);
-        const bytes = yield* Effect.promise(() => new Response(body).arrayBuffer());
-        return yield* Effect.try({
-          try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-          catch: () => new NotText({ path }),
-        });
-      });
+      const saved = (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) =>
+        checked(artifact, changed).pipe(Effect.map((problems) => ({ ...summary(artifact), problems })));
 
       return Tools.of({
         list_artifacts: () =>
@@ -391,24 +398,31 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           ),
         read_artifact: Effect.fnUntraced(
           function* ({ id, paths = [] }) {
-            const { files, ...artifact } = yield* store.get(id);
-            const texts = new Map(
-              yield* Effect.forEach(
-                paths,
-                (path) => readText(id, path).pipe(Effect.map((text) => [path, text] as const)),
-                { concurrency: 6 },
-              ),
+            const tooBig = (yield* store.get(id)).files.find(
+              ({ path, size }) => size > LONGEST_READ && paths.includes(path),
             );
+            if (tooBig !== undefined) return yield* new TooBigToRead({ path: tooBig.path });
+            const { artifact, files, texts, kind } = yield* openAll(id, paths);
+            const readable = yield* Effect.forEach(
+              paths,
+              Effect.fnUntraced(function* (path) {
+                const bytes = files.get(path);
+                if (bytes === undefined && !kind.makes.includes(path)) return yield* new FileNotFound({ id, path });
+                if (bytes === undefined) return [path, kind.make({ artifact, texts }, path)] as const;
+                const { text } = textIn(bytes) ?? (yield* new NotText({ path }));
+                return [path, text] as const;
+              }),
+            );
+            const read = new Map(readable);
+            const made = readable.filter(([path]) => !files.has(path));
             return {
               ...summary(artifact),
               files: [
-                ...files.map((file) => {
-                  const text = texts.get(file.path);
-                  return text === undefined ? file : { ...file, text };
+                ...artifact.files.map(({ path, size }) => {
+                  const text = read.get(path);
+                  return { path, size, ...(text !== undefined && { text }) };
                 }),
-                ...[...texts]
-                  .filter(([path]) => !files.some((file) => file.path === path))
-                  .map(([path, text]) => ({ path, size: new TextEncoder().encode(text).length, text })),
+                ...made.map(([path, text]) => ({ path, size: new TextEncoder().encode(text).length, text })),
               ],
             };
           },
@@ -417,6 +431,7 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
         create_artifact: Effect.fnUntraced(
           function* ({ title, files }) {
             const { author } = yield* Viewer;
+            yield* checkNew({ title, files });
             const artifact = yield* store.create({ title, files: yield* receive(files), by: author });
             return yield* saved(artifact, files);
           },
@@ -432,6 +447,7 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
         update_artifact: Effect.fnUntraced(
           function* ({ id, basedOn, title, files = [], remove = [] }) {
             const { author } = yield* Viewer;
+            yield* checkChange({ title, files, remove });
             const received = yield* receive(files);
             const artifact = yield* store.save({ id, basedOn, title, files: received, remove, by: author });
             return yield* saved(artifact, files);
@@ -441,30 +457,33 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
         edit_artifact: Effect.fnUntraced(
           function* ({ id, path, edits }) {
             const { author } = yield* Viewer;
-            yield* store.get(id);
-            yield* readText(id, path);
-            const artifact = yield* rewrite({ id, path, by: author, change: edited(path, edits) });
+            const artifact = yield* rewrite({ id, path, by: author, change: edited(path, edits) }).pipe(
+              Effect.catchTag("FileNotFound", explainMissing),
+            );
             return yield* saved(artifact, [{ path }]);
           },
-          Effect.catchTags({ StorageFailure: Effect.die, SaveConflict: Effect.die }),
+          Effect.catchTag("StorageFailure", Effect.die),
         ),
         look_at_artifact: Effect.fnUntraced(
           function* ({ id, from = 0, ...wanted }) {
-            const artifact = yield* store.get(id);
-            const kind = KINDS[artifact.main];
+            const { artifact, texts, kind } = yield* openAll(id);
             const { path } = wanted;
             if (path !== undefined && !kind.makes.includes(path)) {
               if (!artifact.files.some((file) => file.path === path)) return yield* new FileNotFound({ id, path });
               if (!isHtml(path)) return yield* new CannotLook({ message: `${path} isn't a page. Name an HTML file.` });
             }
-            const texts = yield* store.texts(id, kind.sources(artifact.files.map((file) => file.path)));
             const view = kind.view({ artifact, texts }, wanted);
             const address = yield* content.link(id);
             const { seen, to, pictures, errors } = yield* Effect.tryPromise({
-              try: () => takePictures(browser, address, view, from),
+              try: () => takePictures(browser, { address, view, from }),
               catch: () =>
                 new CannotLook({ message: "The browser that takes pictures is busy. Try again in a minute." }),
             });
+            if (from >= seen.height) {
+              return yield* new CannotLook({
+                message: `It's only ${seen.height} pixels tall at this width, so there's nothing ${from} down. Look again without from.`,
+              });
+            }
             const rest = to < seen.height ? ` Look again with from: ${to} to see more.` : "";
             return {
               pictures,

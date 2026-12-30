@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import { MAIN_FILES } from "./main-file.ts";
 
-export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES_PER_SAVE = 200;
 
 const FORBIDDEN_IN_PATH = /[\p{Cc}\\?#%]/u;
@@ -18,9 +17,15 @@ export const FilePath = Schema.String.check(
 );
 
 export const LONGEST_TITLE = 200;
-export const Title = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(LONGEST_TITLE));
+export const Title = Schema.Trim.check(
+  Schema.makeFilter(
+    (title: string) =>
+      (title.length > 0 && title.length <= LONGEST_TITLE) ||
+      `The title needs between 1 and ${LONGEST_TITLE} characters`,
+  ),
+);
 
-export const ArtifactFile = Schema.Struct({ path: Schema.String, size: Schema.Int });
+export const ArtifactFile = Schema.Struct({ path: Schema.String, size: Schema.Int, changedIn: Schema.Int });
 export type ArtifactFile = typeof ArtifactFile.Type;
 
 export const Artifact = Schema.Struct({
@@ -49,6 +54,9 @@ export const Words = Schema.Struct({
 });
 export type Words = typeof Words.Type;
 
+export const WordChange = Schema.Struct({ ...Words.fields, to: Schema.String, save: Schema.Int });
+export type WordChange = typeof WordChange.Type;
+
 const ChangedFile = Schema.Struct({ path: Schema.String, removed: Schema.Boolean });
 
 export class ArtifactNotFound extends Schema.TaggedError<ArtifactNotFound>()(
@@ -70,6 +78,18 @@ export class FileNotFound extends Schema.TaggedError<FileNotFound>()("FileNotFou
   }
 }
 
+export class NotText extends Schema.TaggedError<NotText>()("NotText", { path: Schema.String }) {
+  override get message() {
+    return `${this.path} isn't text, so it can't be read here. To change it, save a new file at the same path.`;
+  }
+}
+
+export class Busy extends Schema.TaggedError<Busy>()("Busy", {}, { httpApiStatus: 503 }) {
+  override get message() {
+    return "Nothing was saved. Others are changing this artifact right now. Wait a moment, then try again.";
+  }
+}
+
 export class SaveConflict extends Schema.TaggedError<SaveConflict>()("SaveConflict", {
   id: Schema.String,
   basedOn: Schema.Int,
@@ -77,6 +97,9 @@ export class SaveConflict extends Schema.TaggedError<SaveConflict>()("SaveConfli
   changed: Schema.Array(ChangedFile),
 }) {
   override get message() {
+    if (this.basedOn > this.current) {
+      return `Nothing was saved. This artifact is on save ${this.current}, so there is no save ${this.basedOn}. Read it again and use the save number you get.`;
+    }
     const changes = this.changed.map(({ path, removed }) => (removed ? `${path} (removed)` : path)).join(", ");
     return `Nothing was saved. You worked from save ${this.basedOn}, but this artifact is on save ${this.current}. Changed since: ${changes || "only the title"}. Read it again, keep those changes, then update with basedOn ${this.current}.`;
   }

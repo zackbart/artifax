@@ -1,8 +1,10 @@
 import type { JSONContent } from "@tiptap/core";
 import { DOC_PATH, ENTRY_PATH } from "../../artifacts/main-file.ts";
+import { LONGEST_DOC } from "../../limits.ts";
 import { type Kind, pathsOf, viewOfPage } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
-import { docPage, textAsHtml } from "./page.ts";
+import { textAsHtml } from "./html.ts";
+import { docPage } from "./page.ts";
 import { readBlocks } from "./text/read.ts";
 
 const SCRIPT = "/doc.js";
@@ -37,6 +39,9 @@ export const doc: Kind = {
   isHidden: (path) => path === DOC_PATH,
   view: (_, { width = PAGE_WIDTH }) => viewOfPage(ENTRY_PATH, width),
   problems: async (opened) => {
+    if ((opened.texts.get(DOC_PATH) ?? "").length > LONGEST_DOC) {
+      return [`${DOC_PATH} is too long for people to write in. Split it into more than one doc.`];
+    }
     const content = contentOf(opened.texts);
     const [first] = content;
     const inPage = await problemsIn(DOC_PATH, new Response(textAsHtml(content)), new Set(pathsOf(opened)));

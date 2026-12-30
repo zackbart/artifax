@@ -3,7 +3,7 @@ import { DOC_PATH } from "../artifacts/main-file.ts";
 import { InvalidSave } from "../artifacts/model.ts";
 import type { ArtifactStore } from "../artifacts/store.ts";
 import { slug } from "../kinds/kind.ts";
-import { rewriteIn } from "./rewrite.ts";
+import { rewriteIn, untilItLands } from "./rewrite.ts";
 
 class TextChanged extends Data.TaggedError("TextChanged") {}
 
@@ -33,7 +33,11 @@ export const docs = (store: ArtifactStore["Service"]) => {
         change: (text) => (text === was ? Effect.succeed(now) : new TextChanged()),
       }).pipe(
         Effect.map((latest) => ({ saved: true, latest })),
-        Effect.catchTags({ SaveConflict: () => new TextChanged(), FileNotFound: () => new TextChanged() }),
+        Effect.catchTags({
+          Busy: () => new TextChanged(),
+          FileNotFound: () => new TextChanged(),
+          NotText: ({ message }) => new InvalidSave({ message }),
+        }),
         Effect.catchTag("TextChanged", () => store.get(id).pipe(Effect.map((latest) => ({ saved: false, latest })))),
       );
     }),
@@ -42,10 +46,7 @@ export const docs = (store: ArtifactStore["Service"]) => {
       if (type === undefined) return yield* new InvalidSave({ message: "Add a picture, such as a PNG or a JPEG" });
       const label = slug(words).slice(0, LONGEST_NAME) || "picture";
       const path = `images/${label}-${crypto.randomUUID().slice(0, 8)}.${type.toLowerCase()}`;
-      const artifact = yield* addOnce(id, path, bytes, by).pipe(
-        Effect.retry({ times: 5, while: ({ _tag }) => _tag === "SaveConflict" }),
-        Effect.catchTag("SaveConflict", Effect.die),
-      );
+      const artifact = yield* untilItLands(addOnce(id, path, bytes, by));
       return { path, artifact };
     }),
   };

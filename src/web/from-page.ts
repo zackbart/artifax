@@ -1,3 +1,4 @@
+import { BIGGEST_FILE, LONGEST_DOC } from "../limits.ts";
 import type { Words } from "../artifacts/model.ts";
 import type { DocState, FromPage, Place, Rect } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
@@ -6,8 +7,6 @@ type Fields = Record<string, unknown>;
 
 const MOST_PLACES = 1_000;
 const LONGEST_WORDS = 100_000;
-const LONGEST_DOC = 5_000_000;
-const BIGGEST_PICTURE = 25 * 1024 * 1024;
 const DOC_STATES: ReadonlyArray<unknown> = ["saved", "saving", "failed"] satisfies ReadonlyArray<DocState>;
 
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null;
@@ -59,7 +58,7 @@ const readFromDoc = (data: Fields): FromPage | undefined => {
   if (artifax === "renameDoc" && isText(title, 200)) return { artifax, title };
   if (artifax === "docState" && isDocState(state)) return { artifax, state };
   if (artifax === "addPicture" && isText(name, 255) && bytes instanceof ArrayBuffer) {
-    return bytes.byteLength <= BIGGEST_PICTURE ? { artifax, name, bytes } : undefined;
+    return bytes.byteLength <= BIGGEST_FILE ? { artifax, name, bytes } : undefined;
   }
   return undefined;
 };

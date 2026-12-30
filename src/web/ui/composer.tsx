@@ -11,6 +11,7 @@ interface ComposerProps {
   readonly label: string;
   readonly action: string;
   readonly rows: number;
+  readonly longest?: number;
   readonly unsent: Unsent;
   readonly takesFocus?: boolean;
   readonly sendsOnEnter?: boolean;
@@ -25,6 +26,7 @@ export function Composer(props: ComposerProps) {
     label,
     action,
     rows,
+    longest = 4000,
     unsent,
     takesFocus = false,
     sendsOnEnter = false,
@@ -75,7 +77,7 @@ export function Composer(props: ComposerProps) {
         ref={takesFocus ? takeFocus : undefined}
         aria-label={label}
         placeholder={label}
-        maxLength={4000}
+        maxLength={longest}
         rows={rows}
         value={unsent.text}
         readOnly={isSending}

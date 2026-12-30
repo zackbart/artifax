@@ -8,6 +8,7 @@ import { type LivePage, tellPage, useFromPage } from "./use-page.ts";
 interface DocOptions {
   readonly shown: OpenArtifact | undefined;
   readonly page: LivePage;
+  readonly address: string;
   readonly onSaved: (artifact: Artifact) => Promise<void>;
 }
 
@@ -16,7 +17,7 @@ const UNTITLED = "Untitled";
 const isNew = ({ title, files }: OpenArtifact) => title === UNTITLED && files.every(({ size }) => size === 0);
 
 export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, options: DocOptions) => {
-  const { shown, page, onSaved } = options;
+  const { shown, page, address, onSaved } = options;
   const [state, setState] = useState<DocState>("saved");
   const ownSave = useRef(0);
   const isDoc = shown?.main === "doc.md";
@@ -41,9 +42,18 @@ export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, o
     try {
       const { path, artifact } = await addPicture(id, name, bytes);
       await keep(artifact);
-      tellPage(frame, { artifax: "pictureAdded", path });
+      tellPage(frame, { artifax: "pictureAdded", path, address });
     } catch {
-      tellPage(frame, { artifax: "pictureAdded", path: null });
+      tellPage(frame, { artifax: "pictureAdded", path: null, address });
+    }
+  };
+
+  const rename = async (title: string) => {
+    try {
+      await keep(await renameArtifact(id, title));
+      tellPage(frame, { artifax: "docRenamed", isSaved: true });
+    } catch {
+      tellPage(frame, { artifax: "docRenamed", isSaved: false });
     }
   };
 
@@ -52,7 +62,7 @@ export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, o
     if (message.artifax === "saveDoc") void save(message.was, message.now);
     if (message.artifax === "addPicture") void add(message.name, message.bytes);
     if (message.artifax === "docState") setState(message.state);
-    if (message.artifax === "renameDoc") void renameArtifact(id, message.title).then(keep, () => setState("failed"));
+    if (message.artifax === "renameDoc") void rename(message.title);
   });
 
   useEffect(() => {
@@ -69,8 +79,9 @@ export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, o
   return {
     isDoc,
     state,
-    tellChanged: ({ title, updatedBy, save: latest }: OpenArtifact) => {
-      if (latest !== ownSave.current) tellPage(frame, { artifax: "docChanged", by: personName(updatedBy), title });
+    tellChanged: ({ title, updatedBy, save: latest, contentUrl }: OpenArtifact) => {
+      if (latest === ownSave.current) return;
+      tellPage(frame, { artifax: "docChanged", by: personName(updatedBy), title, address: contentUrl });
     },
   };
 };

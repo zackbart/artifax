@@ -26,6 +26,9 @@ none of those can decide it.
 | Effect never ships to the browser                                     | the same boundaries: `src/web` may only `import type`                           |
 | SQL lives in a store                                                  | `no-restricted-properties` on `prepare`                                         |
 | Only `sweep.ts` deletes stored bytes                                  | `FileBucket` has no `delete`                                                    |
+| Clean-up claims a file before deleting it, so no save can land on it  | `blobs.taken`, the races in `test/store.test.ts`                                |
+| People saving at once all land, or hear that they didn't              | `untilItLands` in `src/server/rewrite.ts`, `test/hand-edits.test.ts`            |
+| A save that landed is never reported as failed                        | `NOT_CHECKED` in `src/server/agent.ts`, `test/failing-storage.test.ts`          |
 | Saves land whole, and no file is lost or leaked                       | `test/store.model.test.ts`, random sequences and races                          |
 | The app origin never serves a page's HTML                             | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
 | People sign in to write docs, comment and share, never to use tools   | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
@@ -33,6 +36,7 @@ none of those can decide it.
 | Agents can't make anything public                                     | no tool takes it, `test/public-links.test.ts`                                   |
 | Fixing words by hand changes those letters and nothing else           | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
 | Words that can't be found for certain are refused, never guessed      | the same test, `verify/journeys/editing.spec.ts`                                |
+| Repeated words are refused once the page has changed since            | `isAsSeen` in `src/server/hand-edits.ts`, `test/hand-edits.test.ts`             |
 | Copies share stored files, and clean-up spares the shared ones        | `NOT_IN_A_COPY` in `store.ts`, `test/store.model.test.ts`                       |
 | Connecta says who is calling, and nobody can pretend to be an agent   | `test/identity.test.ts`, with real signed tokens                                |
 | What pages may load matches what agents are warned about              | both read `src/outside.ts`                                                      |
@@ -51,6 +55,8 @@ none of those can decide it.
 | Agents see the real thing, blank frames and all errors included       | `src/server/camera.ts`, `verify/journeys/looking.spec.ts`                       |
 | Writing in a doc changes only the parts someone touched               | `src/kinds/doc/text`, `test/plain/doc-text.test.ts` with random docs            |
 | Two people's changes to a doc both stay, or someone is asked          | `merge.ts`, `src/server/docs.ts`, `verify/journeys/docs.spec.ts`                |
+| A lost reply or a second try never doubles someone's words            | `landedIn` in `src/kinds/doc/in-page/sync.ts`, `verify/journeys/docs.spec.ts`   |
+| A doc's links only open safe addresses, and its HTML shows as text    | `src/kinds/doc/html.ts`, `test/doc.test.ts`                                     |
 | `edit_artifact` changes words found exactly once, or nothing at all   | `edited` in `src/server/agent.ts`, `test/doc.test.ts`                           |
 | Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
 | The bridge put in people's pages stays tiny                           | `src/bridge` may only `import type` from elsewhere                              |

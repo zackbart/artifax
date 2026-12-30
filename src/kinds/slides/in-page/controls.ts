@@ -44,10 +44,17 @@ export const addControls = ({ present }: Actions) => {
   };
 
   const pdf = button("Save as PDF", () => window.print());
+  const fillScreen = async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch {
+      show(true, false);
+    }
+  };
   const start = button("Present", () => {
     present(true);
     show(true, true);
-    document.documentElement.requestFullscreen().catch(() => show(true, false));
+    void fillScreen();
   });
   const done = button("Done", stop);
   document.addEventListener("fullscreenchange", () => {

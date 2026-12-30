@@ -82,28 +82,22 @@ const unitsOf = (nodes: ReadonlyArray<Node>, { pieces }: Known) => {
   return units;
 };
 
-const touchesChangedList = (units: ReadonlyArray<Unit>, at: number, step: 1 | -1): boolean => {
-  const next = units[at + step];
-  if (next === undefined || !isList(next.nodes[0])) return false;
-  return next.index === undefined || touchesChangedList(units, at + step, step);
-};
-
 const partsOf = (nodes: ReadonlyArray<Node>, known: Known) => {
-  const units = unitsOf(nodes, known).map((unit, at, all) =>
-    isList(unit.nodes[0]) && (touchesChangedList(all, at, 1) || touchesChangedList(all, at, -1))
-      ? { ...unit, index: undefined }
-      : unit,
-  );
+  const units = unitsOf(nodes, known);
   const parts: Array<Unit> = [];
-  for (const unit of units) {
-    const last = parts.at(-1);
-    if (last !== undefined && last.index === undefined && isList(last.nodes[0]) && isList(unit.nodes[0])) {
-      parts[parts.length - 1] = { index: undefined, nodes: [...last.nodes, ...unit.nodes] };
-    } else parts.push(unit);
+  for (let at = 0; at < units.length;) {
+    let end = at;
+    while (isList(units[end]?.nodes[0])) end += 1;
+    const run = units.slice(at, Math.max(end, at + 1));
+    const isChangedList = run.length > 1 && run.some(({ index }) => index === undefined);
+    if (isChangedList) parts.push({ index: undefined, nodes: run.flatMap((unit) => [...unit.nodes]) });
+    else parts.push(...run);
+    at += run.length;
   }
   return parts;
 };
 
+const MOST_ATTEMPTS = 4;
 const NOTHING: Known = { before: "", pieces: [] };
 
 const compose = (nodes: ReadonlyArray<Node>, known: Known) => {
@@ -120,16 +114,23 @@ const compose = (nodes: ReadonlyArray<Node>, known: Known) => {
     };
   });
   const hasDefinitions = nodes.some(({ type }) => type.name === "asWritten");
-  const isRight = parts.every(({ index }, at) => {
-    if (index !== undefined || (at > 0 && parts[at - 1]!.index === undefined)) return true;
-    const end = parts.findIndex((part, place) => place > at && part.index !== undefined);
-    const around = hasDefinitions ? pieces : pieces.slice(Math.max(0, at - 1), end === -1 ? undefined : end + 1);
-    return saysTheSame(
-      textOf(around),
-      around.flatMap((piece) => piece.nodes),
-    );
-  });
-  return { isRight, known: { before: parts[0]?.index === 0 ? known.before : "", pieces } };
+  const isKeptAfter = (at: number) =>
+    parts[at]!.index !== undefined && parts[at]!.index === (parts[at - 1]?.index ?? -1) + 1;
+  const changedJoins = parts.flatMap((_, at) => (isKeptAfter(at) ? [] : [at]));
+  const wrong = new Set<number>();
+  let isRight = true;
+  for (let next = 0; next < changedJoins.length; next += 1) {
+    const from = Math.max(0, changedJoins[next]! - 1);
+    while (changedJoins[next + 1] === changedJoins[next]! + 1) next += 1;
+    const until = changedJoins[next]! + 1;
+    const around = hasDefinitions ? pieces : pieces.slice(from, until + 1);
+    const nodesAround = around.flatMap((piece) => piece.nodes);
+    if (saysTheSame(textOf(around), nodesAround)) continue;
+    isRight = false;
+    const kept = parts.slice(from, until).flatMap(({ index }) => index ?? []);
+    for (const index of kept.length > 0 ? kept : [parts[until]?.index ?? []].flat()) wrong.add(index);
+  }
+  return { isRight, wrong, known: { before: parts[0]?.index === 0 ? known.before : "", pieces } };
 };
 
 const textOf = (pieces: ReadonlyArray<Piece>) => pieces.map(({ source, after }) => source + after).join("");
@@ -139,9 +140,19 @@ export interface Written {
   readonly known: Known;
 }
 
+const without = ({ before, pieces }: Known, wrong: ReadonlySet<number>): Known => ({
+  before,
+  pieces: pieces.map((piece, index) => (wrong.has(index) ? { ...piece, nodes: [] } : piece)),
+});
+
 export const writeDoc = (doc: Node, from: Known = NOTHING): Written => {
   const nodes = contentOf(doc);
-  const first = compose(nodes, from);
-  const { known } = first.isRight ? first : compose(nodes, NOTHING);
+  let keeping = from;
+  let made = compose(nodes, keeping);
+  for (let attempt = 0; !made.isRight && attempt < MOST_ATTEMPTS && made.wrong.size > 0; attempt += 1) {
+    keeping = without(keeping, made.wrong);
+    made = compose(nodes, keeping);
+  }
+  const { known } = made.isRight ? made : compose(nodes, NOTHING);
   return { text: known.before + textOf(known.pieces), known };
 };

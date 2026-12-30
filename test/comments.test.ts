@@ -138,18 +138,32 @@ test("the pin script reaches every page a person opens, and never the file an ag
   expect(bridge.headers.get("access-control-allow-origin")).toBe("*");
 });
 
+test("a page with thousands of parts opens as fast as a small one", async () => {
+  const { id } = await as("agent:joe").create("Long", {
+    "index.html": `<!doctype html>${"<p>Hi <b>there</b></p>".repeat(20_000)}`,
+  });
+  const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();
+  const start = performance.now();
+  expect(await (await app.fetch(new Request(contentUrl))).text()).toContain("/bridge.js");
+  expect(performance.now() - start).toBeLessThan(1_000);
+});
+
 test("the pin script runs before anything the page does, however the page is written", async () => {
   const pages = {
-    "head.html": ["<!doctype html><html><head><base href='https://example.com/'>", "</head><h1>Hi</h1></html>"],
+    "head.html": [
+      "\uFEFF<!DOCTYPE html>\n",
+      "<html lang='en'><head><base href='https://example.com/'></head><h1>é</h1></html>",
+    ],
     "bare.html": ["<!doctype html><!-- note -->", "<script>first()</script><h1>Hi</h1><!-- unclosed"],
-    "words.html": ["Only words", ""],
+    "words.html": ["", "Only words"],
+    "odd.html": ['<?xml version="1.0"?>\n<!doctype html>\n<!-- a > b -->\n', "<!-- never closed <p>Hi</p>"],
   };
   const written = Object.entries(pages).map(([path, parts]) => [path, parts.join("")]);
   const { id } = await as("agent:joe").create("Pages", { "index.html": "", ...Object.fromEntries(written) });
   const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();
   const serve = async (path: string) => (await app.fetch(new Request(contentUrl + path))).text();
   const tag = '<script src="/bridge.js"></script>';
-  expect(await serve("head.html")).toMatch(`<head>${tag}<base`);
-  expect(await serve("bare.html")).toBe(pages["bare.html"].join(tag));
-  expect(await serve("words.html")).toBe(pages["words.html"].join(tag));
+  for (const [path, parts] of Object.entries(pages)) {
+    expect(await serve(path)).toBe(parts.join(tag).replace("\uFEFF", ""));
+  }
 });

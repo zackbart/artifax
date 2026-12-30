@@ -22,12 +22,19 @@ export function EditPanel({ title, writing, onRename }: EditPanelProps) {
         </div>
       ) : (
         <div className="discussion">
-          {chosen.isFixed ? (
+          {chosen.refusal !== undefined ? (
             <>
-              <p>
-                These words are made by the page's code, so they can't be changed here. Ask for the change in a comment
-                instead.
-              </p>
+              {chosen.refusal === "madeByCode" ? (
+                <p>
+                  These words are made by the page's code, so they can't be changed here. Ask for the change in a
+                  comment instead.
+                </p>
+              ) : (
+                <p role="alert">
+                  This page changed while you were writing, so nothing was saved. Choose the words again. You wrote:{" "}
+                  <q>{chosen.text}</q>
+                </p>
+              )}
               <Button look="quiet" takesFocus onClick={writing.cancel}>
                 Choose other words
               </Button>
@@ -51,6 +58,7 @@ export function EditPanel({ title, writing, onRename }: EditPanelProps) {
         <div className="discussion">
           <Composer
             label="Title"
+            longest={200}
             action="Rename"
             rows={1}
             sendsOnEnter

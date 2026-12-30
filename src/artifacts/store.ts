@@ -1,22 +1,20 @@
-import { Clock, Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Effect, Layer } from "effect";
 import {
   type Artifact,
   type ArtifactFile,
   ArtifactNotFound,
   type ArtifactWithFiles,
   FileNotFound,
-  FilePath,
   InvalidSave,
   LONGEST_TITLE,
-  MAX_FILE_BYTES,
-  MAX_FILES_PER_SAVE,
   SaveConflict,
   StorageFailure,
-  Title,
   UploadExpired,
 } from "./model.ts";
+import { BIGGEST_FILE } from "../limits.ts";
 import { attempt } from "./attempt.ts";
-import { isMainFile, KIND_NAMES, MAIN_FILES, type MainFile } from "./main-file.ts";
+import { checkChange, checkNew, checkTitle } from "./checks.ts";
+import { isMainFile, KIND_NAMES, type MainFile } from "./main-file.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 
@@ -60,6 +58,13 @@ export interface OpenFile {
   readonly object: R2ObjectBody;
 }
 
+export interface Snapshot {
+  readonly artifact: ArtifactWithFiles;
+  readonly files: ReadonlyMap<string, Uint8Array>;
+}
+
+type Choose = (artifact: ArtifactWithFiles) => ReadonlyArray<string>;
+
 type SaveFailure = InvalidSave | UploadExpired | StorageFailure;
 
 export class ArtifactStore extends Context.Service<
@@ -74,7 +79,7 @@ export class ArtifactStore extends Context.Service<
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
     list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
     open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
-    texts(id: string, paths: ReadonlyArray<string>): Effect.Effect<ReadonlyMap<string, string>, StorageFailure>;
+    read(id: string, choose: Choose): Effect.Effect<Snapshot, ArtifactNotFound | StorageFailure>;
     remove(id: string): Effect.Effect<void, ArtifactNotFound | StorageFailure>;
   }
 >()("artifax/artifacts/ArtifactStore") {
@@ -85,7 +90,7 @@ const ARTIFACT_COLUMNS = `id, title, main, save, created_at AS createdAt, create
   updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey`;
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
-  WHERE blobs.expires_at > ?) = ?`;
+  WHERE blobs.taken = 0 AND blobs.expires_at > ?) = ?`;
 
 const NOT_IN_A_COPY = "NOT EXISTS (SELECT 1 FROM files WHERE blob_key = blobs.key AND artifact_id <> ?)";
 
@@ -95,13 +100,10 @@ const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join("");
 
-const checked = <A>(schema: Schema.Codec<A>, value: A) =>
-  Schema.decodeEffect(schema)(value).pipe(Effect.mapError((issue) => new InvalidSave({ message: issue.message })));
-
 const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const upload = Effect.fn("ArtifactStore.upload")(function* (bytes: Uint8Array) {
-    if (bytes.byteLength > MAX_FILE_BYTES) {
-      return yield* new InvalidSave({ message: `A file can be at most ${MAX_FILE_BYTES} bytes` });
+    if (bytes.byteLength > BIGGEST_FILE) {
+      return yield* new InvalidSave({ message: `A file can be at most ${BIGGEST_FILE} bytes` });
     }
     const now = yield* Clock.currentTimeMillis;
     const key = crypto.randomUUID();
@@ -113,22 +115,6 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     );
     yield* attempt(() => bucket.put(key, bytes));
     return { key, size: bytes.byteLength };
-  });
-
-  const checkChanges = Effect.fnUntraced(function* (files: ReadonlyArray<FileChange>, remove: ReadonlyArray<string>) {
-    const paths = [...files.map((file) => file.path), ...remove];
-    if (paths.length > MAX_FILES_PER_SAVE) {
-      return yield* new InvalidSave({ message: `A save can change at most ${MAX_FILES_PER_SAVE} files` });
-    }
-    yield* Effect.forEach(paths, (path) => checked(FilePath, path), { discard: true });
-    const repeated = paths.find((path, index) => paths.indexOf(path) !== index);
-    if (repeated !== undefined) {
-      return yield* new InvalidSave({ message: `${repeated} is listed twice` });
-    }
-    const main = remove.find(isMainFile);
-    if (main !== undefined) {
-      return yield* new InvalidSave({ message: `${main} is the main file and can't be removed` });
-    }
   });
 
   const landFiles = (
@@ -165,7 +151,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
         .bind(changes, id, token),
       db
         .prepare(
-          `UPDATE blobs SET expires_at = NULL
+          `UPDATE blobs SET expires_at = NULL, taken = 1
            WHERE key IN (SELECT value FROM json_each(?)) AND ${THIS_SAVE_LANDED}`,
         )
         .bind(keys, id, token),
@@ -184,14 +170,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     attempt(() => db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?`).bind(id).first<Artifact>());
 
   const create = Effect.fn("ArtifactStore.create")(function* (input: CreateInput) {
-    const title = yield* checked(Title, input.title);
-    yield* checkChanges(input.files, []);
-    const [main, another] = input.files.map(({ path }) => path).filter(isMainFile);
-    if (main === undefined || another !== undefined) {
-      return yield* new InvalidSave({
-        message: `Include exactly one main file: ${MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).join(", or ")}`,
-      });
-    }
+    const { title, main } = yield* checkNew(input);
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
     const id = newId();
@@ -244,12 +223,8 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   });
 
   const save = Effect.fn("ArtifactStore.save")(function* (input: SaveInput) {
-    const title = input.title === undefined ? null : yield* checked(Title, input.title);
-    yield* checkChanges(input.files, input.remove);
+    const { title = null } = yield* checkChange(input);
     yield* keepMainFile(input);
-    if (title === null && input.files.length + input.remove.length === 0) {
-      return yield* new InvalidSave({ message: "Nothing to save" });
-    }
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
     const token = crypto.randomUUID();
@@ -270,7 +245,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   });
 
   const copy = Effect.fn("ArtifactStore.copy")(function* (input: CopyInput) {
-    const title = input.title === undefined ? null : yield* checked(Title, input.title);
+    const title = input.title === undefined ? null : yield* checkTitle(input.title);
     const now = yield* Clock.currentTimeMillis;
     const id = newId();
     const [copied] = yield* attempt(() =>
@@ -314,13 +289,19 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return id ?? undefined;
   });
 
-  const get = Effect.fn("ArtifactStore.get")(function* (id: string) {
+  const bytesAt = Effect.fnUntraced(function* (key: string, name: string) {
+    const object = yield* attempt(() => bucket.get(key));
+    return object ?? (yield* new StorageFailure({ cause: new Error(`The stored bytes for ${name} are missing`) }));
+  });
+
+  const findWithFiles = Effect.fnUntraced(function* (id: string) {
     const [artifacts, files] = yield* attempt(() =>
       db.batch([
         db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?`).bind(id),
         db
           .prepare(
-            `SELECT files.path, blobs.size FROM files JOIN blobs ON blobs.key = files.blob_key
+            `SELECT files.path, blobs.size, files.changed_in AS changedIn, blobs.key
+             FROM files JOIN blobs ON blobs.key = files.blob_key
              WHERE files.artifact_id = ? ORDER BY files.path`,
           )
           .bind(id),
@@ -328,7 +309,30 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     );
     const artifact = artifacts?.results[0] as Artifact | undefined;
     if (artifact === undefined) return yield* new ArtifactNotFound({ id });
-    return { ...artifact, files: (files?.results ?? []) as Array<ArtifactFile> };
+    const found = (files?.results ?? []) as Array<ArtifactFile & { readonly key: string }>;
+    return {
+      artifact: { ...artifact, files: found.map(({ path, size, changedIn }) => ({ path, size, changedIn })) },
+      keys: new Map(found.map(({ path, key }) => [path, key])),
+    };
+  });
+
+  const get = Effect.fn("ArtifactStore.get")(function* (id: string) {
+    return (yield* findWithFiles(id)).artifact;
+  });
+
+  const read = Effect.fn("ArtifactStore.read")(function* (id: string, choose: Choose) {
+    const { artifact, keys } = yield* findWithFiles(id);
+    const files = yield* Effect.forEach(
+      new Set(choose(artifact)),
+      Effect.fnUntraced(function* (path) {
+        const key = keys.get(path);
+        if (key === undefined) return [];
+        const object = yield* bytesAt(key, `${id}/${path}`);
+        return [[path, yield* attempt(() => object.bytes())] as const];
+      }),
+      { concurrency: 6 },
+    );
+    return { artifact, files: new Map(files.flat()) };
   });
 
   const list = Effect.fn("ArtifactStore.list")(function* () {
@@ -349,29 +353,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
         .first<{ key: string; save: number; main: MainFile }>(),
     );
     if (file === null) return yield* new FileNotFound({ id, path });
-    const object = yield* attempt(() => bucket.get(file.key));
-    if (object === null) {
-      return yield* new StorageFailure({ cause: new Error(`The stored bytes for ${id}/${path} are missing`) });
-    }
-    return { path, save: file.save, main: file.main, object };
-  });
-
-  const texts = Effect.fn("ArtifactStore.texts")(function* (id: string, paths: ReadonlyArray<string>) {
-    const files = yield* attempt(() =>
-      db
-        .prepare(
-          `SELECT path, blob_key AS key FROM files
-           WHERE artifact_id = ? AND blob_key IS NOT NULL AND path IN (SELECT value FROM json_each(?))`,
-        )
-        .bind(id, JSON.stringify(paths))
-        .all<{ path: string; key: string }>(),
-    );
-    const found = yield* Effect.forEach(
-      files.results,
-      ({ path, key }) => attempt(async () => [path, (await (await bucket.get(key))?.text()) ?? ""] as const),
-      { concurrency: 6 },
-    );
-    return new Map(found);
+    return { path, save: file.save, main: file.main, object: yield* bytesAt(file.key, `${id}/${path}`) };
   });
 
   const remove = Effect.fn("ArtifactStore.remove")(function* (id: string) {
@@ -391,5 +373,5 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
   });
 
-  return ArtifactStore.of({ upload, create, save, copy, setPublic, findPublic, get, list, open, texts, remove });
+  return ArtifactStore.of({ upload, create, save, copy, setPublic, findPublic, get, list, open, read, remove });
 };

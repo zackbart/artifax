@@ -85,12 +85,35 @@ test("half-typed words survive a closed panel and an agent's save", async ({ pag
   await openComments(page);
   await expect(page.getByRole("button", { name: "Edit (unsaved)" })).toBeVisible();
   await agent.save(prices, { "index.html": PRICES.replace("Gutters", "Roofs") });
-  await expect(page.getByRole("button", { name: "Show the new version" })).toBeVisible();
+  await expect(page.getByText("There's a new version. Finish here to see it.")).toBeVisible();
   await openEdit(page);
   await expect(words(page)).toHaveValue("Summer prices");
   await page.keyboard.press("Enter");
   await expect(content.getByRole("heading", { name: "Summer prices" })).toBeVisible();
   await expect(content.getByText("Roofs")).toBeVisible();
+});
+
+test("words that repeat on a page that changed are never guessed at", async ({ page, agent, appErrors, proof }) => {
+  const prices = await agent.create("Prices", { "index.html": PRICES });
+  await page.goto(`/a/${prices.id}`);
+  const content = pageContent(page);
+  await openEdit(page);
+  await content.getByText("$180").first().click();
+  await words(page).fill("$200");
+  const swapped = PRICES.replace("Gutters", "Doors").replace("Windows", "Gutters");
+  await agent.save(prices, { "index.html": swapped });
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toContainText("nothing was saved. Choose the words again. You wrote: $200");
+  await proof("the page changed");
+  await panel(page).getByRole("button", { name: "Choose other words" }).click();
+  await expect(content.getByText("Doors")).toBeVisible();
+  await content.getByText("$180").nth(1).click();
+  await words(page).fill("$200");
+  await page.keyboard.press("Enter");
+  await expect(words(page)).toBeHidden();
+  const read = await agent.call<Read>("read_artifact", { id: prices.id, paths: ["index.html"] });
+  expect(read.files[0]!.text).toBe(swapped.replace("Gutters <b>$180", "Gutters <b>$200"));
+  appErrors.length = 0;
 });
 
 test("a slide's words can be fixed, and its comments and place stay", async ({ page, agent, proof }) => {

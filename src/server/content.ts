@@ -1,10 +1,12 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import { type Artifact, MAX_FILE_BYTES } from "../artifacts/model.ts";
+import type { Artifact } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
+import { textsIn } from "../artifacts/text.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
 import { KINDS } from "../kinds/index.ts";
+import { BIGGEST_FILE } from "../limits.ts";
 import { OUTSIDE } from "../outside.ts";
 import { openFile } from "./open-file.ts";
 
@@ -60,28 +62,17 @@ const policy = (framedBy: string | undefined) =>
 
 const HTML = TYPES["html"];
 
-type Insert = (content: string, options: { readonly html: true }) => unknown;
-
 const scriptAt = (path: string) => `<script src="${path}"></script>`;
 const scriptLater = (path: string) => `<script defer src="${path}"></script>`;
 
-const withScripts = (page: Response, all: ReadonlyArray<string>) => {
-  const scripts = all.join("");
-  let isIn = false;
-  const putBefore = (place: { readonly tagName: string; before: Insert; prepend: Insert }) => {
-    if (isIn || place.tagName === "html") return;
-    isIn = true;
-    if (place.tagName === "head") place.prepend(scripts, { html: true });
-    else place.before(scripts, { html: true });
-  };
-  return new HTMLRewriter()
-    .on("*", { element: putBefore })
-    .onDocument({
-      end: (document) => {
-        if (!isIn) document.append(scripts, { html: true });
-      },
-    })
-    .transform(page);
+const BEFORE_FIRST_ELEMENT = /^(?:\s|<!--[^]*?-->|<(?!!--)[!?/][^>]*>)*/;
+const LONGEST_START = 64 * 1024;
+
+const withScripts = async (page: Response, all: ReadonlyArray<string>) => {
+  const bytes = await page.bytes();
+  const start = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes.subarray(0, LONGEST_START));
+  const at = new TextEncoder().encode(BEFORE_FIRST_ELEMENT.exec(start)?.[0]).length;
+  return new Response(new Blob([bytes.subarray(0, at), all.join(""), bytes.subarray(at)]), page);
 };
 
 const plain = (status: number, message: string) =>
@@ -144,7 +135,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     if (request.method !== "PUT") return plain(405, "Send the file with PUT");
     const size = Number(request.headers.get("content-length") ?? Number.NaN);
     if (!Number.isInteger(size)) return plain(411, "Send the file with its Content-Length");
-    if (size > MAX_FILE_BYTES) return plain(413, `A file can be at most ${MAX_FILE_BYTES} bytes`);
+    if (size > BIGGEST_FILE) return plain(413, `A file can be at most ${BIGGEST_FILE} bytes`);
     const bytes = yield* Effect.promise(() => request.arrayBuffer());
     const { key: upload } = yield* store.upload(new Uint8Array(bytes)).pipe(Effect.orDie);
     return Response.json({ upload }, { headers: { "cache-control": "no-store" } });
@@ -154,9 +145,8 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
 
   const isHidden = Effect.fnUntraced(
     function* (artifactId: string, path: string) {
-      const { main } = yield* store.get(artifactId);
-      const texts = main === ENTRY_PATH ? new Map<string, string>() : yield* store.texts(artifactId, [main]);
-      return KINDS[main].isHidden(path, texts.get(main) ?? "");
+      const { artifact, files } = yield* store.read(artifactId, ({ main }) => (main === ENTRY_PATH ? [] : [main]));
+      return KINDS[artifact.main].isHidden(path, textsIn(files).get(artifact.main) ?? "");
     },
     Effect.catchTag("ArtifactNotFound", () => Effect.succeed(false)),
     Effect.orDie,
@@ -195,7 +185,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }
 
     return yield* open(artifactId, path.value).pipe(
-      Effect.map(({ etag, body, main }) => {
+      Effect.flatMap(({ etag, body, main }) => {
         const { scriptInFramedPages: framed, editor } = KINDS[main];
         const isFramed = framed !== undefined && path.value !== ENTRY_PATH;
         const type = typeOf(path.value);
@@ -210,17 +200,23 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
           "x-content-type-options": "nosniff",
         });
         if (request.headers.get("if-none-match") === etag) {
-          return new Response(null, { status: 304, headers });
+          return Effect.succeed(new Response(null, { status: 304, headers }));
         }
-        if (request.method === "HEAD") return new Response(null, { headers });
-        const file = new Response(body, { headers });
+        if (request.method === "HEAD") return Effect.succeed(new Response(null, { headers }));
         const isEditable = editor !== undefined && path.value === ENTRY_PATH;
         const scripts = [
           ...(reader === "team" ? [scriptAt(BRIDGE_PATH)] : []),
           ...(reader === "team" && isEditable ? [scriptLater(editor)] : []),
           ...(isFramed ? [scriptAt(framed)] : []),
         ];
-        return type === HTML && scripts.length > 0 ? withScripts(file, scripts) : file;
+        return body.pipe(
+          Effect.map((made) => new Response(made, { headers })),
+          Effect.flatMap((file) =>
+            type === HTML && scripts.length > 0
+              ? Effect.promise(() => withScripts(file, scripts))
+              : Effect.succeed(file),
+          ),
+        );
       }),
       Effect.catchTags({
         ArtifactNotFound: ({ message }) => Effect.succeed(plain(404, message)),

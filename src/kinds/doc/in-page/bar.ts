@@ -9,9 +9,13 @@ interface Toggle {
 
 const LINK_FACE = "M7 9a3 3 0 0 0 4 0l2-2a3 3 0 0 0-4-4L8 4M9 7a3 3 0 0 0-4 0L3 9a3 3 0 0 0 4 4l1-1";
 
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:(?!\d)/i;
+const OPENS = /^(?:https?|mailto|tel):/i;
+
 const asAddress = (typed: string) => {
   const address = typed.trim();
-  return /^[^\s/:]+\.[a-z]{2,}(?:[/?#]|$)/i.test(address) && !/\.(?:html?|pdf|md)$/i.test(address)
+  if (HAS_SCHEME.test(address)) return OPENS.test(address) ? address : undefined;
+  return /^[^\s/:]+\.[a-z]{2,}(?:[/?#]|$)/i.test(address) && !/^[^/]+\.(?:html?|pdf|md)$/i.test(address)
     ? `https://${address}`
     : address;
 };
@@ -53,6 +57,8 @@ export const formatBar = (editor: Editor, choosePicture: () => void) => {
   };
   const saveLink = () => {
     const href = asAddress(address.value);
+    address.setCustomValidity(href === undefined ? "Use a link that starts with https://" : "");
+    if (href === undefined) return void address.reportValidity();
     const link = editor.chain().focus().extendMarkRange("link");
     if (href === "") link.unsetLink().run();
     else if (editor.state.selection.empty && !editor.isActive("link")) {
@@ -60,6 +66,7 @@ export const formatBar = (editor: Editor, choosePicture: () => void) => {
     } else link.setLink({ href }).run();
     closeLink();
   };
+  address.addEventListener("input", () => address.setCustomValidity(""));
   const openIt = element("a", { target: "_blank", rel: "noopener noreferrer" }, "Open");
   const linkForm = element(
     "form",

@@ -33,8 +33,9 @@ export type ToPage =
   | { readonly artifax: "print" }
   | { readonly artifax: "editDoc"; readonly isNew: boolean }
   | { readonly artifax: "docSaved"; readonly answer: "saved" | "changed" | "failed"; readonly by?: string }
-  | { readonly artifax: "docChanged"; readonly by: string; readonly title: string }
-  | { readonly artifax: "pictureAdded"; readonly path: string | null }
+  | { readonly artifax: "docRenamed"; readonly isSaved: boolean }
+  | { readonly artifax: "docChanged"; readonly by: string; readonly title: string; readonly address: string }
+  | { readonly artifax: "pictureAdded"; readonly path: string | null; readonly address: string }
   | { readonly artifax: "reveal"; readonly id: string };
 
 export type FromPage =

@@ -48,7 +48,11 @@ const settled = (leaves: ReadonlyArray<Leaf>) => {
   return current;
 };
 
-const isGap = (leaf: Leaf) => leaf.node.type.name === "hardBreak" || (leaf.text?.trim() === "" && !isCode(leaf));
+const trimStart = (text: string) => text.replace(/^[ \t\r\n]+/, "");
+const trimEnd = (text: string) => text.replace(/[ \t\r\n]+$/, "");
+
+const isGap = (leaf: Leaf) =>
+  leaf.node.type.name === "hardBreak" || (leaf.text !== undefined && trimStart(leaf.text) === "" && !isCode(leaf));
 
 const trimmed = (leaves: ReadonlyArray<Leaf>): ReadonlyArray<Leaf> => {
   const start = leaves.findIndex((leaf) => !isGap(leaf));
@@ -58,8 +62,8 @@ const trimmed = (leaves: ReadonlyArray<Leaf>): ReadonlyArray<Leaf> => {
     if (leaf.text === undefined || isCode(leaf)) return leaf;
     const isAfterBreak = kept[index - 1]?.node.type.name === "hardBreak";
     const isBeforeBreak = kept[index + 1]?.node.type.name === "hardBreak";
-    const startless = index === 0 || isAfterBreak ? leaf.text.trimStart() : leaf.text;
-    return { ...leaf, text: index === kept.length - 1 || isBeforeBreak ? startless.trimEnd() : startless };
+    const startless = index === 0 || isAfterBreak ? trimStart(leaf.text) : leaf.text;
+    return { ...leaf, text: index === kept.length - 1 || isBeforeBreak ? trimEnd(startless) : startless };
   });
   return tidied.filter(({ text }) => text !== "");
 };

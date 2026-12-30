@@ -1,0 +1,3 @@
+ALTER TABLE blobs ADD COLUMN taken INTEGER NOT NULL DEFAULT 0;
+
+UPDATE blobs SET taken = 1 WHERE expires_at IS NULL;

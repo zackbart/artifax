@@ -19,7 +19,7 @@ const print = (children: ReadonlyArray<RootContent>) =>
       listItemIndent: "one",
       extensions: [gfmToMarkdown({ tablePipeAlign: false })],
     },
-  ).trimEnd();
+  ).replace(/[ \t\r\n]+$/, "");
 
 export const keyOf = (value: unknown) =>
   JSON.stringify(value, (key, part: unknown) =>

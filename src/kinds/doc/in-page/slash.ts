@@ -2,7 +2,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import type { Block } from "./blocks.ts";
 import { element, icon } from "./dom.ts";
 
-const TYPED = /(?:^|\s)\/([a-z0-9 ]{0,20})$/i;
+const TYPED = /^\/([a-z0-9 ]{0,20})$/i;
 const GAP = 6;
 
 export interface Choice extends Pick<Block, "label" | "words" | "face"> {

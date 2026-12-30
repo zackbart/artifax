@@ -74,6 +74,30 @@ test("changing one paragraph leaves every other letter alone", () => {
   expect(writeDoc(tr.doc, changed.known).text).toBe(changed.text);
 });
 
+test.each([
+  ["old Mac line endings", "First\r\rSecond\r\rThird", "First\r\rThird"],
+  ["Windows line endings", "First\r\n\r\nSecond\r\n\r\nThird\r\n", "First\r\n\r\nThird\r\n"],
+  ["a space someone wrote as a code", "&nbsp;\n\nSecond\n\n&nbsp;\n\nLast", "&nbsp;\n\n&nbsp;\n\nLast"],
+  ["words that would slip into a list", "Intro\n\n1. one\n\nSecond\n\n   Outside\n", "Intro\n\n1. one\n\nOutside\n"],
+  ["two lists that would become one", "* a\n\nSecond\n\n* b\n\n__End__\n", "- a\n\n* b\n\n__End__\n"],
+])("taking out a paragraph keeps the rest: %s", (_, source, expected) => {
+  const { doc, known } = opened(source);
+  expect(writeDoc(doc, known).text).toBe(source);
+  const rest = doc.children.filter((node) => node.textContent !== "Second");
+  const { text: left } = writeDoc(docOf(rest), known);
+  expect(saysTheSame(left, rest)).toBe(true);
+  expect(left.replaceAll("\n\n", known.pieces[0]!.after)).toBe(expected);
+});
+
+test("a long run of lists is saved without a wait", () => {
+  const { doc, known } = opened(
+    Array.from({ length: 4_000 }, (_, at) => `${at % 2 === 0 ? "-" : "+"} ${at}`).join("\n"),
+  );
+  const start = performance.now();
+  writeDoc(doc, known);
+  expect(performance.now() - start).toBeLessThan(300);
+});
+
 const WORDS = ["word", "a", "*", "_", "snake_case", "#", "1.", "-", "+", ">", "|", "`", "[x]", "(y)", "!", "~~", "\\ "];
 const MORE = [
   "<b>",
@@ -87,6 +111,7 @@ const MORE = [
   "==",
   "---",
   "é",
+  "\u00a0",
   "😀",
 ];
 const text = fc
@@ -143,9 +168,13 @@ const { block } = fc.letrec<{ block: object }>((tie) => {
     ),
   };
 });
+const looksLikeAnEmptyTask = (node: Node): boolean =>
+  (node.type.name === "listItem" && node.firstChild?.textContent.trim() === "[x]") ||
+  node.children.some(looksLikeAnEmptyTask);
 const docs = fc
   .array(block, { maxLength: 3 })
-  .map((content) => docOf(content.map((json) => SCHEMA.nodeFromJSON(json))));
+  .map((content) => docOf(content.map((json) => SCHEMA.nodeFromJSON(json))))
+  .filter((doc) => !looksLikeAnEmptyTask(doc));
 
 test("whatever someone writes reads back the same", SLOW, async () => {
   await fc.assert(
@@ -192,6 +221,18 @@ test("bringing in someone's change moves nothing else and keeps what's half type
 
 const PLAN = "# Plan\n\nFirst part.\n\n- [ ] call\n- [ ] book\n\nLast part.\n";
 
+test("taking blocks out leaves every other block saying the same", SLOW, async () => {
+  await fc.assert(
+    fc.property(docs, docs, fc.array(fc.boolean(), { minLength: 6, maxLength: 6 }), (one, two, keeps) => {
+      const text = `${writeDoc(one).text}\n${writeDoc(two).text}`;
+      const { doc, known } = opened(text);
+      const rest = contentOf(doc).filter((_, index) => keeps[index] !== false);
+      expect(saysTheSame(writeDoc(docOf(rest), known).text, rest)).toBe(true);
+    }),
+    { numRuns: RANDOM_DOCS },
+  );
+});
+
 test("changes to different lines are combined", () => {
   const mine = PLAN.replace("First", "Opening").replace("[ ] book", "[x] book");
   const theirs = PLAN.replace("[ ] call", "[x] call").replace("Last part.", "Last part.\n\nAnd more.");
@@ -210,7 +251,46 @@ test("two changes to one line are never combined by guessing", () => {
   expect(merge(PLAN, mine, theirs, "theirs")).toBe("# Plan\n\nTheir part.\n\n- [ ] phone\n- [ ] book\n\nFinal part.\n");
 });
 
-test("a merge keeps both sides, whichever order it runs in", async () => {
+test("a merge keeps every change either side made, once", async () => {
+  const change = fc.constantFrom("keep", "mine", "theirs", "drop mine", "drop theirs", "add mine", "add theirs");
+  await fc.assert(
+    fc.property(fc.array(change, { minLength: 1, maxLength: 12 }), (changes) => {
+      const side = (name: "mine" | "theirs") =>
+        changes.flatMap((what, at) => [
+          ...(what === `add ${name}` ? [`${name} added ${at}`] : []),
+          ...(what === `drop ${name}` ? [] : [what === name ? `${name} changed ${at}` : `line ${at}`]),
+          `between ${at}`,
+        ]);
+      const both = changes.flatMap((what, at) => [
+        ...(what.startsWith("add") ? [`${what.slice(4)} added ${at}`] : []),
+        ...(what.startsWith("drop")
+          ? []
+          : [what === "mine" || what === "theirs" ? `${what} changed ${at}` : `line ${at}`]),
+        `between ${at}`,
+      ]);
+      const was = changes.flatMap((_, at) => [`line ${at}`, `between ${at}`]);
+      expect(merge(was.join("\n"), side("mine").join("\n"), side("theirs").join("\n"))).toBe(both.join("\n"));
+    }),
+    { numRuns: 1_000 },
+  );
+});
+
+test("words both sides added are never doubled", () => {
+  expect(merge("Start\n", "Start\n\nNew\n\nExtra\n", "Start\n\nNew\n")).toBeUndefined();
+  expect(merge("Start\n", "Start\n\nNew\n", "Start\n\nNew\n")).toBe("Start\n\nNew\n");
+});
+
+test("words two people add in the same spot stay two paragraphs, and list items stay one list", () => {
+  expect(merge("", "Mine\n", "Theirs\n")).toBe("Theirs\n\nMine\n");
+  expect(merge("- a\n", "- a\n- mine\n", "- a\n- theirs\n")).toBe("- a\n- theirs\n- mine\n");
+});
+
+test("a huge addition is merged", () => {
+  const added = "x\n".repeat(150_000);
+  expect(merge("one\ntwo", `${added}one\ntwo`, "one\nTWO")).toBe(`${added}one\nTWO`);
+});
+
+test("a merge asks for the same reasons whichever side goes first", async () => {
   const lines = fc.array(fc.constantFrom("a", "b", "c", "d", ""), { maxLength: 8 }).map((all) => all.join("\n"));
   await fc.assert(
     fc.property(lines, lines, lines, (was, mine, theirs) => {

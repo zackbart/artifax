@@ -117,7 +117,8 @@ export const likeness = (a: Around, b: Around) =>
   sharedEnd(a.before.padStart(REACH, PAGE_EDGE), b.before.padStart(REACH, PAGE_EDGE)) +
   sharedStart(a.after.padEnd(REACH, PAGE_EDGE), b.after.padEnd(REACH, PAGE_EDGE));
 
-export const SAME_PLACE = 2 * REACH - 2;
+export const EXACT_PLACE = 2 * REACH;
+export const SAME_PLACE = EXACT_PLACE - 2;
 export const SAME_SIDE = REACH;
 export const LIKELY_PLACE = REACH / 2;
 

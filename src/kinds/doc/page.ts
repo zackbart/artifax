@@ -1,12 +1,4 @@
-import type { JSONContent } from "@tiptap/core";
-import { renderToHTMLString } from "@tiptap/static-renderer/pm/html-string";
 import { escapeHtml } from "../kind.ts";
-import { EXTENSIONS } from "./text/schema.ts";
-
-export const textAsHtml = (content: ReadonlyArray<JSONContent>) =>
-  content.length === 0
-    ? ""
-    : renderToHTMLString({ extensions: EXTENSIONS, content: { type: "doc", content: [...content] } });
 
 interface DocPage {
   readonly title: string;

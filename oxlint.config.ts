@@ -10,6 +10,8 @@ const localOnly = {
   message: "Nothing in src/ may import local-only code. dev/ skips sign-in.",
 };
 
+const ELSEWHERE = "(api|artifacts/|author|bridge/|comments/|frame|kinds/|outside|server/|web/)";
+
 interface Pattern {
   regex: string;
   message: string;
@@ -79,7 +81,7 @@ export default defineConfig({
       files: ["src/artifacts/**"],
       rules: {
         "no-restricted-imports": boundary({
-          regex: "^\\.\\./",
+          regex: "^\\.\\./" + ELSEWHERE,
           message: "Storage knows nothing about the API, the server or the browser. Pass what it needs as an argument.",
         }),
       },
@@ -119,7 +121,7 @@ export default defineConfig({
       rules: {
         "no-restricted-properties": "off",
         "no-restricted-imports": boundary({
-          regex: "^(effect(/|$)|\\.\\./(\\.\\.|kind|page))",
+          regex: "^(effect(/|$)|\\.\\./(kind|page|\\.\\./[^.]))|^(\\.\\./){3}" + ELSEWHERE,
           message: "The doc editor may use its libraries and ../text. Use `import type` for the rest.",
           allowTypeImports: true,
         }),

@@ -23,6 +23,11 @@ interface Thrown {
   readonly exception?: { readonly description?: string; readonly value?: unknown };
 }
 
+interface Said {
+  readonly value?: unknown;
+  readonly description?: string;
+}
+
 interface Logged {
   readonly level: string;
   readonly text: string;
@@ -37,11 +42,11 @@ export interface Look {
   readonly errors: ReadonlyArray<string>;
 }
 
-const connect = async (browser: Browser) => {
-  const opened = await browser.fetch(HOST, { method: "POST" });
+const connect = async (browser: Browser, signal: AbortSignal) => {
+  const opened = await browser.fetch(HOST, { method: "POST", signal });
   if (!opened.ok) throw new Error(`No browser: ${opened.status} ${await opened.text()}`);
   const { sessionId } = await opened.json<{ sessionId: string }>();
-  const { webSocket } = await browser.fetch(`${HOST}/${sessionId}`, { headers: { Upgrade: "websocket" } });
+  const { webSocket } = await browser.fetch(`${HOST}/${sessionId}`, { headers: { Upgrade: "websocket" }, signal });
   if (webSocket === null) throw new Error("The browser didn't answer");
   return webSocket;
 };
@@ -49,6 +54,7 @@ const connect = async (browser: Browser) => {
 const startTalking = (socket: WebSocket, heard: (method: string, params: Record<string, unknown>) => void) => {
   const waiting = new Map<number, ReturnType<typeof Promise.withResolvers<Record<string, unknown>>>>();
   let last = 0;
+  let hasHungUp = false;
   socket.addEventListener("message", ({ data }) => {
     const text = typeof data === "string" ? data : new TextDecoder().decode(data);
     const { id, method, params = {}, result = {}, error } = JSON.parse(text) as Message;
@@ -58,17 +64,27 @@ const startTalking = (socket: WebSocket, heard: (method: string, params: Record<
     else waiting.get(id)?.reject(new Error(error.message));
     waiting.delete(id);
   });
-  socket.addEventListener("close", () => {
+  const stopWaiting = () => {
     for (const answer of waiting.values()) answer.reject(new Error("The browser closed"));
-  });
+    waiting.clear();
+  };
+  socket.addEventListener("close", stopWaiting);
   socket.accept();
-  return (method: string, params: Record<string, unknown> = {}, sessionId?: string) => {
+  const ask = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => {
     last += 1;
     const answer = Promise.withResolvers<Record<string, unknown>>();
     waiting.set(last, answer);
     socket.send(JSON.stringify({ id: last, method, params, ...(sessionId !== undefined && { sessionId }) }));
     return answer.promise;
   };
+  const hangUp = () => {
+    if (hasHungUp) return;
+    hasHungUp = true;
+    socket.send(JSON.stringify({ id: 0, method: "Browser.close" }));
+    socket.close();
+    stopWaiting();
+  };
+  return { ask, hangUp };
 };
 
 const SETTLE = `(async () => {
@@ -114,7 +130,13 @@ const firstLine = (text: string) => text.split("\n")[0] ?? "";
 const within = (milliseconds: number, wait: Promise<unknown>) =>
   Promise.race([wait, new Promise((done) => setTimeout(done, milliseconds))]);
 
-const photograph = async (browser: Browser, address: string, view: View, from: number): Promise<Look> => {
+interface Shot {
+  readonly address: string;
+  readonly view: View;
+  readonly from: number;
+}
+
+const photograph = async (browser: Browser, { address, view, from }: Shot, signal: AbortSignal): Promise<Look> => {
   const errors = new Set<string>();
   const quiet = Promise.withResolvers<void>();
   const note = (text: string) => {
@@ -126,6 +148,10 @@ const photograph = async (browser: Browser, address: string, view: View, from: n
       const { text, exception } = params["exceptionDetails"] as Thrown;
       note(firstLine(exception?.description ?? String(exception?.value ?? text)));
     }
+    if (method === "Runtime.consoleAPICalled" && params["type"] === "error") {
+      const said = params["args"] as ReadonlyArray<Said>;
+      note(firstLine(said.map(({ value, description }) => String(value ?? description ?? "")).join(" ")));
+    }
     if (method === "Log.entryAdded") {
       const { level, text, url = "" } = params["entry"] as Logged;
       const file = url.startsWith(address) ? url.slice(address.length) : url;
@@ -133,9 +159,10 @@ const photograph = async (browser: Browser, address: string, view: View, from: n
     }
   };
 
-  const socket = await connect(browser);
+  const { ask, hangUp } = startTalking(await connect(browser, signal), heard);
+  signal.addEventListener("abort", hangUp);
   try {
-    const ask = startTalking(socket, heard);
+    signal.throwIfAborted();
     const { targetId } = await ask("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await ask("Target.attachToTarget", { targetId, flatten: true });
     const page = (method: string, params?: Record<string, unknown>) => ask(method, params, String(sessionId));
@@ -190,16 +217,19 @@ const photograph = async (browser: Browser, address: string, view: View, from: n
     const to = Math.min(bottom, from + starts.length * view.perPicture);
     return { seen: { ...measured, height: bottom }, from, to, pictures, errors: [...errors] };
   } finally {
-    socket.send(JSON.stringify({ id: 0, method: "Browser.close" }));
-    socket.close();
+    hangUp();
   }
 };
 
-export const takePictures = async (browser: Browser, address: string, view: View, from: number) => {
-  const late = Promise.withResolvers<never>();
-  const timer = setTimeout(() => late.reject(new Error("The browser took too long")), GIVE_UP_AFTER_MS);
+export const takePictures = async (browser: Browser, shot: Shot) => {
+  const late = new AbortController();
+  const tooLong = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    late.abort();
+    tooLong.reject(new Error("The browser took too long"));
+  }, GIVE_UP_AFTER_MS);
   try {
-    return await Promise.race([photograph(browser, address, view, from), late.promise]);
+    return await Promise.race([photograph(browser, shot, late.signal), tooLong.promise]);
   } finally {
     clearTimeout(timer);
   }

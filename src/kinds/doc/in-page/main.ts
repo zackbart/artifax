@@ -2,7 +2,8 @@ import "./style.css";
 import { Editor, Extension } from "@tiptap/core";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { Placeholder } from "@tiptap/extensions";
-import type { FromPage, ToPage } from "../../../bridge/messages.ts";
+import type { DocState, FromPage, ToPage } from "../../../bridge/messages.ts";
+import { LONGEST_DOC } from "../../../limits.ts";
 import { readBlocks } from "../text/read.ts";
 import { EXTENSIONS } from "../text/schema.ts";
 import { formatBar } from "./bar.ts";
@@ -11,9 +12,9 @@ import { button, element } from "./dom.ts";
 import { pictures, picturesIn } from "./pictures.ts";
 import { type Choice, slashMenu } from "./slash.ts";
 import { syncDoc } from "./sync.ts";
+import { editTitle } from "./title.ts";
 
 const NOTICE_FOR_MS = 10_000;
-const RENAME_AFTER_MS = 800;
 const FROM_OUTSIDE = 'img:not([src]), img[src^="//"], img[src*=":"]';
 
 const send = (message: FromPage) => window.parent.postMessage(message, "*");
@@ -22,51 +23,47 @@ const title = document.querySelector<HTMLElement>("h1");
 
 const notices = () => {
   const place = element("output", { className: "notice" });
+  let question: ReadonlyArray<Node> = [];
+  let words: ReadonlyArray<Node> = [];
   let quiet: number | undefined;
-  const say = (words: string, ...actions: ReadonlyArray<HTMLElement>) => {
+  const show = () => place.replaceChildren(...(question.length > 0 ? question : words));
+  const say = (text: string, ...actions: ReadonlyArray<HTMLElement>) => {
     window.clearTimeout(quiet);
-    place.replaceChildren(...(words === "" ? [] : [element("span", {}, words), ...actions]));
+    words = text === "" ? [] : [element("span", {}, text), ...actions];
+    show();
   };
   return {
     place,
     say,
-    sayBriefly: (words: string, ...actions: ReadonlyArray<HTMLElement>) => {
-      say(words, ...actions);
+    sayBriefly: (text: string, ...actions: ReadonlyArray<HTMLElement>) => {
+      say(text, ...actions);
       quiet = window.setTimeout(() => say(""), NOTICE_FOR_MS);
+    },
+    ask: (text: string, ...answers: ReadonlyArray<HTMLElement>) => {
+      question = [element("span", {}, text), ...answers];
+      show();
+    },
+    answered: () => {
+      question = [];
+      show();
     },
   };
 };
 
-const editTitle = (heading: HTMLElement, onDone: () => void) => {
-  let sent = heading.textContent ?? "";
-  let timer: number | undefined;
-  const rename = () => {
-    window.clearTimeout(timer);
-    const wanted = (heading.textContent ?? "").replaceAll(/\s+/g, " ").trim().slice(0, 200);
-    if (wanted === "" || wanted === sent) return;
-    sent = wanted;
-    send({ artifax: "renameDoc", title: wanted });
+const statesOf = (tell: (state: DocState) => void) => {
+  const states = new Map<string, DocState>();
+  return (part: string) => (state: DocState) => {
+    states.set(part, state);
+    const all = [...states.values()];
+    tell(all.find((one) => one === "failed") ?? all.find((one) => one === "saving") ?? "saved");
   };
-  heading.contentEditable = "plaintext-only";
-  heading.ariaLabel = "Title";
-  heading.role = "textbox";
-  heading.addEventListener("input", () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(rename, RENAME_AFTER_MS);
-  });
-  heading.addEventListener("blur", () => {
-    rename();
-    if ((heading.textContent ?? "").trim() === "") heading.textContent = sent;
-  });
-  heading.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing) return;
-    event.preventDefault();
-    onDone();
-  });
-  return (latest: string) => {
-    if (document.activeElement === heading || latest === sent) return;
-    sent = latest;
-    heading.textContent = latest;
+};
+
+const freshAddress = () => {
+  const base = element("base");
+  return (address: string) => {
+    base.href = address;
+    document.head.prepend(base);
   };
 };
 
@@ -83,7 +80,14 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
     return answer.text();
   };
   const text = await read();
-  const { place: notice, say, sayBriefly } = notices();
+  const { place: notice, say, sayBriefly, ask, answered } = notices();
+  if (text.length > LONGEST_DOC) {
+    document.body.append(element("footer", {}, notice));
+    say("This doc is too long to write in here. Ask for it to be split up.");
+    return () => {};
+  }
+  const stateOf = statesOf((state) => send({ artifax: "docState", state }));
+  const reachAt = freshAddress();
 
   let answerPicture: ((path: string | null) => void) | undefined;
   const upload = (name: string, bytes: ArrayBuffer) =>
@@ -130,17 +134,28 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
       handlePaste: (view, { clipboardData }) => {
         const files = picturesIn(clipboardData?.files);
         if (files.length > 0) {
-          void added.add(files);
+          added.add(files);
           return true;
         }
         const pasted = clipboardData?.getData("text/plain") ?? "";
         if (clipboardData?.types.includes("text/html") === true || view.state.selection.$from.parent.type.spec.code) {
           return false;
         }
-        const content = readBlocks(pasted).flatMap((block) => [...block.content]);
-        if (content.every(({ type }) => type === "paragraph")) return false;
-        const nodes = content.map((node) => view.state.schema.nodeFromJSON(node));
-        view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.from(nodes), 0, 0)).scrollIntoView());
+        if (editor.isActive("table")) {
+          view.dispatch(view.state.tr.insertText(pasted.trim().replaceAll(/\s+/g, " ")).scrollIntoView());
+          return true;
+        }
+        const nodes = readBlocks(pasted)
+          .flatMap(({ content }) => [...content])
+          .map((node) => view.state.schema.nodeFromJSON(node));
+        const isWords = nodes.every(({ type }) => type.name === "paragraph");
+        const isPlain = nodes.every(({ children }) =>
+          children.every(({ isText, marks }) => isText && marks.length === 0),
+        );
+        if (isWords && isPlain) return false;
+        const openSides = isWords ? 1 : 0;
+        const slice = new Slice(Fragment.from(nodes), openSides, openSides);
+        view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
         return true;
       },
       handleDrop: (view, event) => {
@@ -148,7 +163,7 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
         if (files.length === 0) return false;
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
         if (at !== null) editor.commands.setTextSelection(at.pos);
-        void added.add(files);
+        added.add(files);
         return true;
       },
     },
@@ -160,14 +175,15 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
   const sync = syncDoc(editor, text, {
     read,
     save: (was, now) => send({ artifax: "saveDoc", was, now }),
-    state: (state) => send({ artifax: "docState", state }),
+    state: stateOf("text"),
+    tooLong: () => ask("This doc is too long to save. Take something out."),
     clashed: (by) =>
-      say(
+      ask(
         `${by} changed the same part you did.`,
         button("Keep mine", "Keep mine", () => sync.choose("mine")),
         button("Use theirs", "Use theirs", () => sync.choose("theirs")),
       ),
-    settled: () => say(""),
+    settled: answered,
     broughtIn: (by, undo) =>
       sayBriefly(
         `${by} changed this doc.`,
@@ -177,9 +193,28 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
         }),
       ),
   });
-  const showTitle = editTitle(heading, () => editor.commands.focus("start"));
-  document.addEventListener("visibilitychange", sync.flush);
-  window.addEventListener("blur", sync.flush);
+  const name = editTitle(heading, {
+    save: (wanted) => send({ artifax: "renameDoc", title: wanted }),
+    state: stateOf("title"),
+    done: () => editor.commands.focus("start"),
+  });
+  const flush = () => {
+    sync.flush();
+    name.flush();
+  };
+  document.addEventListener("visibilitychange", flush);
+  window.addEventListener("blur", flush);
+
+  window.addEventListener("dragover", (event) => event.preventDefault());
+  window.addEventListener("drop", (event) => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const files = picturesIn(event.dataTransfer?.files);
+    if (files.length === 0) return;
+    if (event.clientY > editor.view.dom.getBoundingClientRect().bottom)
+      editor.commands.setTextSelection(editor.state.doc.content.size);
+    added.add(files);
+  });
 
   if (isNew) {
     heading.focus();
@@ -188,11 +223,16 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
 
   return (message: ToPage) => {
     if (message.artifax === "docSaved") sync.saved(message.answer, message.by);
+    if (message.artifax === "docRenamed") name.saved(message.isSaved);
     if (message.artifax === "docChanged") {
-      showTitle(message.title);
+      reachAt(message.address);
+      name.show(message.title);
       sync.changed(message.by);
     }
-    if (message.artifax === "pictureAdded") answerPicture?.(message.path);
+    if (message.artifax === "pictureAdded") {
+      reachAt(message.address);
+      answerPicture?.(message.path);
+    }
   };
 };
 

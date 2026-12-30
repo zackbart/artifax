@@ -15,7 +15,7 @@ const inline = (nodes: ReadonlyArray<PhrasingContent>, marks: ReadonlyArray<Mark
   return nodes.flatMap((node): Array<JSONContent> => {
     switch (node.type) {
       case "text": {
-        const text = node.value.replaceAll(/[^\S\n]*\n[^\S\n]*/g, " ");
+        const text = node.value.replaceAll(/[ \t]*(?:\r\n?|\n)[ \t]*/g, " ");
         return text === "" ? [] : marked({ type: "text", text });
       }
       case "emphasis":
@@ -127,9 +127,15 @@ export interface Block {
   readonly content: ReadonlyArray<JSONContent>;
 }
 
+const lineStart = (text: string, offset: number) => {
+  let start = offset;
+  while (start > 0 && text[start - 1] !== "\n" && text[start - 1] !== "\r") start -= 1;
+  return start;
+};
+
 export const readBlocks = (text: string): ReadonlyArray<Block> =>
   parse(text).children.map((node) => ({
-    start: text.lastIndexOf("\n", (node.position?.start.offset ?? 0) - 1) + 1,
+    start: lineStart(text, node.position?.start.offset ?? 0),
     end: node.position?.end.offset ?? 0,
     content: block(node),
   }));

@@ -74,9 +74,9 @@ export const artifactsLayer = HttpApiBuilder.group(
           Effect.catchTag("StorageFailure", Effect.die),
         ),
       changeWords: Effect.fnUntraced(
-        function* ({ params, payload: { to, ...words } }) {
+        function* ({ params, payload }) {
           const { author } = yield* Viewer;
-          return yield* edits.changeWords(params.id, words, to, author);
+          return yield* edits.changeWords(params.id, payload, author);
         },
         Effect.catchTags({ StorageFailure: Effect.die, UploadExpired: Effect.die }),
       ),

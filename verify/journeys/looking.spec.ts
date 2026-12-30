@@ -112,7 +112,7 @@ test("an agent hears about script errors, missing files and sideways scrolling, 
 }) => {
   const { id } = await agent.create("Broken", {
     "index.html": `<!doctype html><link rel="stylesheet" href="css/gone.css"><h1>Hello</h1>
-<div style="width: 900px; height: 6000px; background: linear-gradient(red, blue)"></div><script>nothing.here()</script>`,
+<div style="width: 900px; height: 6000px; background: linear-gradient(red, blue)"></div><script>console.error("No data", 7); nothing.here()</script>`,
   });
   const top = await agent.look({ id, width: 390 });
   await keep("broken", top.pictures);
@@ -121,11 +121,13 @@ test("an agent hears about script errors, missing files and sideways scrolling, 
   expect(top.problems).toEqual([
     expect.stringMatching(/^index\.html is 9\d\d wide on a screen that's 390/),
     expect.stringMatching(/^css\/gone\.css: .*404/),
+    "No data 7",
     "ReferenceError: nothing is not defined",
   ]);
   const rest = await agent.look({ id, width: 390, from: 5400 });
   expect(rest.pictures).toHaveLength(1);
   expect(rest.shown).not.toContain("see more");
+  expect(await agent.refusal("look_at_artifact", { id, width: 390, from: 99_999 })).toContain("pixels tall");
   const kit = await agent.create("Eavesdrop", eavesdrop);
   await keep("brand-kit", (await agent.look({ id: kit.id })).pictures);
 });

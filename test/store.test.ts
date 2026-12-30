@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, test } from "vitest";
-import { ArtifactStore } from "../src/artifacts/store.ts";
+import { ArtifactStore, type FileChange } from "../src/artifacts/store.ts";
 import { sweepExpiredFiles } from "../src/artifacts/sweep.ts";
 
 type Store = ArtifactStore["Service"];
@@ -13,7 +13,7 @@ const text = (value: string) => new TextEncoder().encode(value);
 const run = <A, E>(use: (store: Store) => Effect.Effect<A, E>) =>
   Effect.runPromise(ArtifactStore.pipe(Effect.flatMap(use), Effect.provide(live)));
 
-const runWithClock = <A, E>(use: (store: Store) => Effect.Effect<A, E>) =>
+const runWithClock = <A, E>(use: (store: Store) => Effect.Effect<A, E, Scope.Scope>) =>
   Effect.runPromise(
     ArtifactStore.pipe(Effect.flatMap(use), Effect.provide(Layer.merge(live, TestClock.layer())), Effect.scoped),
   );
@@ -60,8 +60,8 @@ test("a save changes only the files it names", async () => {
   );
   expect(result.saved).toMatchObject({ save: 2, title: "Launch plan", updatedBy: "bob@example.com" });
   expect(result.current.files).toEqual([
-    { path: "css/site.css", size: 15 },
-    { path: "index.html", size: 13 },
+    { path: "css/site.css", size: 15, changedIn: 2 },
+    { path: "index.html", size: 13, changedIn: 1 },
   ]);
   expect(result.html).toBe("<h1>Plan</h1>");
   expect(result.css).toBe("body{color:red}");
@@ -169,6 +169,91 @@ test("an upload that expired can't be saved", async () => {
     }),
   );
   expect(refusal._tag).toBe("UploadExpired");
+});
+
+const pausedAtSave = () => {
+  const reached = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const batch = async (statements: Array<D1PreparedStatement>) => {
+    reached.resolve();
+    await resume.promise;
+    return env.DB.batch(statements);
+  };
+  const db = { prepare: env.DB.prepare.bind(env.DB), batch } as unknown as D1Database;
+  return {
+    layer: ArtifactStore.layer(db, env.FILES),
+    reached: Effect.promise(() => reached.promise),
+    resume: resume.resolve,
+  };
+};
+
+const createSlowly = (paused: ReturnType<typeof pausedAtSave>, files: ReadonlyArray<FileChange>) =>
+  ArtifactStore.pipe(
+    Effect.flatMap((store) => store.create({ title: "Slow", files, by: "alice@example.com" })),
+    Effect.flip,
+    Effect.provide(paused.layer),
+    Effect.forkScoped,
+  );
+
+test("a slow save can't take a file that another page has used and let go of", async () => {
+  const refusal = await runWithClock((store) =>
+    Effect.gen(function* () {
+      const files = yield* changes(store, { "index.html": "once" });
+      const paused = pausedAtSave();
+      const slow = yield* createSlowly(paused, files);
+      yield* paused.reached;
+      const first = yield* store.create({ title: "First", files, by: "alice@example.com" });
+      yield* TestClock.adjust("1 minute");
+      yield* store.remove(first.id);
+      paused.resume();
+      return yield* Fiber.join(slow);
+    }),
+  );
+  expect(refusal._tag).toBe("UploadExpired");
+});
+
+test("a slow save can't land on a file that clean-up is deleting", async () => {
+  const refusal = await runWithClock((store) =>
+    Effect.gen(function* () {
+      const files = yield* changes(store, { "index.html": "late" });
+      const paused = pausedAtSave();
+      const slow = yield* createSlowly(paused, files);
+      yield* paused.reached;
+      yield* TestClock.adjust("2 hours");
+      const landed = Promise.withResolvers<void>();
+      const bucket = {
+        delete: async (keys: Array<string>) => {
+          paused.resume();
+          await landed.promise;
+          await env.FILES.delete(keys);
+        },
+      } as unknown as R2Bucket;
+      const sweeping = yield* Effect.forkScoped(sweepExpiredFiles(env.DB, bucket));
+      const answer = yield* Fiber.join(slow);
+      landed.resolve();
+      yield* Fiber.join(sweeping);
+      return answer;
+    }),
+  );
+  expect(refusal._tag).toBe("UploadExpired");
+});
+
+test("clean-up keeps going until everything old is gone, and tries again after a failure", async () => {
+  await runWithClock(() =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("2 hours");
+      yield* sweep;
+      yield* Effect.promise(() =>
+        env.DB.prepare(
+          `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
+           INSERT INTO blobs (key, size, expires_at) SELECT 'old-' || i, 1, 0 FROM n`,
+        ).run(),
+      );
+      const broken = { delete: () => Promise.reject(new Error("Storage is down")) } as unknown as R2Bucket;
+      yield* Effect.flip(sweepExpiredFiles(env.DB, broken));
+      expect(yield* sweep).toBe(1200);
+    }),
+  );
 });
 
 test.each(["../x.html", "/x.html", "a//b.html", "a\\b.html", "x.html?y", "", "./x.html"])(

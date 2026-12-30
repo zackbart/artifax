@@ -46,11 +46,27 @@ export const changesBetween = (from: Lines, to: Lines): Array<Change> => {
 
 const isInsert = ({ start, end }: Change) => start === end;
 
+const addsTheSame = (a: Change, b: Change) => {
+  const words = new Set(a.lines.filter((line) => line.trim() !== ""));
+  return b.lines.some((line) => words.has(line));
+};
+
 const touches = (a: Change, b: Change) =>
-  a.start === b.start && a.end === b.end ? !isInsert(a) : a.start < b.end && b.start < a.end;
+  a.start === b.start && a.end === b.end ? !isInsert(a) || addsTheSame(a, b) : a.start < b.end && b.start < a.end;
 
 const isSame = (a: Change, b: Change) =>
   a.start === b.start && a.end === b.end && a.lines.join("\n") === b.lines.join("\n");
+
+export const linesChanged = (from: string, to: string) =>
+  changesBetween(from.split("\n"), to.split("\n")).reduce(
+    (count, { start, end, lines }) => count + end - start + lines.length,
+    0,
+  );
+
+const STANDS_ALONE = /^\s*(?:[-*+]\s|\d+[.)]\s|\||$)/;
+
+const wouldJoin = (above: Lines, below: Lines) =>
+  !STANDS_ALONE.test(above.at(-1) ?? "") && !STANDS_ALONE.test(below[0] ?? "");
 
 export type Side = "mine" | "theirs";
 
@@ -67,11 +83,13 @@ export const merge = (was: string, mine: string, theirs: string, prefer?: Side):
     ...others.filter((other) => prefer !== "mine" || !kept.some((change) => touches(change, other))),
     ...kept.filter((change) => prefer !== "theirs" || !clashing.includes(change)),
   ].toSorted((a, b) => a.start - b.start || a.end - b.end);
-  const merged: Array<string> = [];
+  const merged: Array<Lines> = [];
   let at = 0;
-  for (const { start, end, lines: changed } of all) {
-    merged.push(...lines.slice(at, start), ...changed);
+  for (const [index, { start, end, lines: changed }] of all.entries()) {
+    const before = all[index - 1];
+    const isSameSpot = before !== undefined && isInsert(before) && before.start === start && start === end;
+    merged.push(lines.slice(at, start), isSameSpot && wouldJoin(before.lines, changed) ? [""] : [], changed);
     at = end;
   }
-  return [...merged, ...lines.slice(at)].join("\n");
+  return [...merged, lines.slice(at)].flat().join("\n");
 };
