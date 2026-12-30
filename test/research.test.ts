@@ -320,6 +320,8 @@ test("stored files can't run script, and only safe ones open in place", async ()
     ["page.html", undefined, "attachment", "text/html; charset=utf-8"],
     ["no-ending", "text/html", "attachment", "text/html"],
     ["also", "application/xhtml+xml", "attachment", "application/xhtml+xml"],
+    ["sent-by-fetch.html", "text/plain;charset=UTF-8", "attachment", "text/html; charset=utf-8"],
+    ["words", "text/plain;charset=UTF-8", "inline", "text/plain;charset=utf-8"],
     ["logo.svg", undefined, "attachment", "image/svg+xml"],
     ["code.js", undefined, "attachment", "text/plain; charset=utf-8"],
     ["sly", "text/ecmascript", "attachment", "text/plain; charset=utf-8"],

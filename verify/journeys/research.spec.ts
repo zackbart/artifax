@@ -101,6 +101,11 @@ test("an agent's research is looked through, gets its own site, and is shared th
   const scraped = data(page).getByRole("link", { name: /visit~/ });
   const [opened] = await Promise.all([page.waitForEvent("popup"), scraped.first().click()]);
   await expect(opened.locator("pre")).toHaveText(SCRAPED);
+  const [stored] = await Promise.all([
+    opened.waitForEvent("download"),
+    opened.goto(opened.url().replace("?text", "")).catch(() => {}),
+  ]);
+  expect(stored.suggestedFilename()).toContain("visit");
   await opened.close();
   await data(page).getByLabel("Search files").fill("");
   await data(page).getByRole("button", { name: "photos/" }).click();
@@ -249,6 +254,11 @@ for (const { name, width, height, colorScheme } of [
       expect(over).toBeLessThanOrEqual(0);
     };
     await fits();
+    const [rows, pages] = await Promise.all([
+      data(page).locator(".rows").boundingBox(),
+      data(page).locator("footer").boundingBox(),
+    ]);
+    expect(pages!.y).toBeGreaterThanOrEqual(rows!.y + rows!.height);
     await proof("table");
     await data(page).getByRole("button", { name: "Row 2", exact: true }).click();
     await expect(page.getByRole("complementary", { name: "Row 2" })).toContainText("weeks");
