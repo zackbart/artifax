@@ -1,0 +1,41 @@
+{
+  "name": "artifax",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite build && wrangler d1 migrations apply DB --local && wrangler dev",
+    "build": "vite build",
+    "typecheck": "pnpm run --parallel \"/^typecheck:/\"",
+    "typecheck:worker": "tsc",
+    "typecheck:web": "tsc -p tsconfig.web.json",
+    "lint": "oxlint --report-unused-disable-directives .",
+    "test": "vitest run",
+    "check": "pnpm run --parallel \"/^(typecheck:.*|lint|test|build)$/\""
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.109.0",
+    "@zackbart/edge-auth": "0.2.2",
+    "effect": "4.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@fontsource-variable/familjen-grotesk": "^6.0.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.94.0",
+    "typescript": "6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

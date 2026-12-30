@@ -1,0 +1,321 @@
+import { Clock, Context, Effect, Layer, Schema } from "effect";
+import {
+  type Artifact,
+  type ArtifactFile,
+  ArtifactNotFound,
+  type ArtifactWithFiles,
+  ENTRY_PATH,
+  FileNotFound,
+  FilePath,
+  InvalidSave,
+  MAX_FILE_BYTES,
+  MAX_FILES_PER_SAVE,
+  SaveConflict,
+  StorageFailure,
+  Title,
+  UploadExpired,
+} from "./model.ts";
+
+const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
+const SWEEP_DELAY_MS = 5 * 60 * 1000;
+const SWEEP_BATCH = 500;
+
+export interface Upload {
+  readonly key: string;
+  readonly size: number;
+}
+
+export interface FileChange {
+  readonly path: string;
+  readonly upload: string;
+}
+
+export interface CreateInput {
+  readonly title: string;
+  readonly files: ReadonlyArray<FileChange>;
+  readonly by: string;
+}
+
+export interface SaveInput {
+  readonly id: string;
+  readonly basedOn: number;
+  readonly title?: string | undefined;
+  readonly files: ReadonlyArray<FileChange>;
+  readonly remove: ReadonlyArray<string>;
+  readonly by: string;
+}
+
+export interface OpenFile {
+  readonly path: string;
+  readonly save: number;
+  readonly object: R2ObjectBody;
+}
+
+type SaveFailure = InvalidSave | UploadExpired | StorageFailure;
+
+export class ArtifactStore extends Context.Service<
+  ArtifactStore,
+  {
+    upload(bytes: Uint8Array): Effect.Effect<Upload, InvalidSave | StorageFailure>;
+    create(input: CreateInput): Effect.Effect<Artifact, SaveFailure>;
+    save(input: SaveInput): Effect.Effect<Artifact, ArtifactNotFound | SaveConflict | SaveFailure>;
+    get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
+    list(): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
+    open(id: string, path: string): Effect.Effect<OpenFile, FileNotFound | StorageFailure>;
+    remove(id: string): Effect.Effect<void, ArtifactNotFound | StorageFailure>;
+    sweep(): Effect.Effect<number, StorageFailure>;
+  }
+>()("artifax/artifacts/ArtifactStore") {
+  static readonly layer = (db: D1Database, bucket: R2Bucket) => Layer.sync(ArtifactStore, () => make(db, bucket));
+}
+
+const ARTIFACT_COLUMNS = `id, title, save, created_at AS createdAt, created_by AS createdBy,
+  updated_at AS updatedAt, updated_by AS updatedBy`;
+
+const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
+  WHERE blobs.expires_at > ?) = ?`;
+
+const THIS_SAVE_LANDED = "EXISTS (SELECT 1 FROM artifacts WHERE id = ? AND save_token = ?)";
+
+const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+const newId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => ID_ALPHABET[byte % ID_ALPHABET.length]).join("");
+
+const attempt = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => new StorageFailure({ cause }) });
+
+const checked = <A>(schema: Schema.Codec<A>, value: A) =>
+  Schema.decodeEffect(schema)(value).pipe(Effect.mapError((issue) => new InvalidSave({ message: issue.message })));
+
+const make = (db: D1Database, bucket: R2Bucket): ArtifactStore["Service"] => {
+  const upload = Effect.fn("ArtifactStore.upload")(function* (bytes: Uint8Array) {
+    if (bytes.byteLength > MAX_FILE_BYTES) {
+      return yield* new InvalidSave({ message: `A file can be at most ${MAX_FILE_BYTES} bytes` });
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const key = crypto.randomUUID();
+    yield* attempt(() =>
+      db
+        .prepare("INSERT INTO blobs (key, size, expires_at) VALUES (?, ?, ?)")
+        .bind(key, bytes.byteLength, now + UPLOAD_LIFETIME_MS)
+        .run(),
+    );
+    yield* attempt(() => bucket.put(key, bytes));
+    return { key, size: bytes.byteLength };
+  });
+
+  const checkChanges = Effect.fnUntraced(function* (files: ReadonlyArray<FileChange>, remove: ReadonlyArray<string>) {
+    const paths = [...files.map((file) => file.path), ...remove];
+    if (paths.length > MAX_FILES_PER_SAVE) {
+      return yield* new InvalidSave({ message: `A save can change at most ${MAX_FILES_PER_SAVE} files` });
+    }
+    yield* Effect.forEach(paths, (path) => checked(FilePath, path), { discard: true });
+    const repeated = paths.find((path, index) => paths.indexOf(path) !== index);
+    if (repeated !== undefined) {
+      return yield* new InvalidSave({ message: `${repeated} is listed twice` });
+    }
+    if (remove.includes(ENTRY_PATH)) {
+      return yield* new InvalidSave({ message: `${ENTRY_PATH} is the main page and can't be removed` });
+    }
+  });
+
+  const landFiles = (
+    id: string,
+    token: string,
+    files: ReadonlyArray<FileChange>,
+    remove: ReadonlyArray<string>,
+    now: number,
+  ) => {
+    const changes = JSON.stringify([
+      ...files.map((file) => ({ path: file.path, key: file.upload })),
+      ...remove.map((path) => ({ path, key: null })),
+    ]);
+    const paths = JSON.stringify([...files.map((file) => file.path), ...remove]);
+    const keys = JSON.stringify(files.map((file) => file.upload));
+    return [
+      db
+        .prepare(
+          `UPDATE blobs SET expires_at = ?
+           WHERE key IN (
+             SELECT blob_key FROM files WHERE artifact_id = ? AND path IN (SELECT value FROM json_each(?))
+           ) AND ${THIS_SAVE_LANDED}`,
+        )
+        .bind(now, id, paths, id, token),
+      db
+        .prepare(
+          `INSERT INTO files (artifact_id, path, blob_key, changed_in)
+           SELECT artifacts.id, change.value ->> 'path', change.value ->> 'key', artifacts.save
+           FROM json_each(?) AS change JOIN artifacts ON artifacts.id = ? AND artifacts.save_token = ?
+           WHERE true
+           ON CONFLICT (artifact_id, path) DO UPDATE
+           SET blob_key = excluded.blob_key, changed_in = excluded.changed_in`,
+        )
+        .bind(changes, id, token),
+      db
+        .prepare(
+          `UPDATE blobs SET expires_at = NULL
+           WHERE key IN (SELECT value FROM json_each(?)) AND ${THIS_SAVE_LANDED}`,
+        )
+        .bind(keys, id, token),
+    ];
+  };
+
+  const uploadKeys = Effect.fnUntraced(function* (files: ReadonlyArray<FileChange>) {
+    const keys = files.map((file) => file.upload);
+    if (new Set(keys).size !== keys.length) {
+      return yield* new InvalidSave({ message: "Each file needs its own upload" });
+    }
+    return JSON.stringify(keys);
+  });
+
+  const findArtifact = (id: string) =>
+    attempt(() => db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?`).bind(id).first<Artifact>());
+
+  const create = Effect.fn("ArtifactStore.create")(function* (input: CreateInput) {
+    const title = yield* checked(Title, input.title);
+    yield* checkChanges(input.files, []);
+    if (!input.files.some((file) => file.path === ENTRY_PATH)) {
+      return yield* new InvalidSave({ message: `Include ${ENTRY_PATH}, the main page` });
+    }
+    const keys = yield* uploadKeys(input.files);
+    const now = yield* Clock.currentTimeMillis;
+    const id = newId();
+    const token = crypto.randomUUID();
+    const [created] = yield* attempt(() =>
+      db.batch<Artifact>([
+        db
+          .prepare(
+            `INSERT INTO artifacts (id, title, save, save_token, created_at, created_by, updated_at, updated_by)
+             SELECT ?, ?, 1, ?, ?, ?, ?, ? WHERE ${UPLOADS_READY}
+             RETURNING ${ARTIFACT_COLUMNS}`,
+          )
+          .bind(id, title, token, now, input.by, now, input.by, keys, now, input.files.length),
+        ...landFiles(id, token, input.files, [], now),
+      ]),
+    );
+    return created?.results[0] ?? (yield* new UploadExpired());
+  });
+
+  const explainRefusal = Effect.fnUntraced(function* (input: SaveInput) {
+    const current = yield* findArtifact(input.id);
+    if (current === null) return yield* new ArtifactNotFound({ id: input.id });
+    if (current.save === input.basedOn) return yield* new UploadExpired();
+    const changed = yield* attempt(() =>
+      db
+        .prepare(
+          `SELECT path, blob_key IS NULL AS removed FROM files
+           WHERE artifact_id = ? AND changed_in > ? ORDER BY path`,
+        )
+        .bind(input.id, input.basedOn)
+        .all<{ path: string; removed: number }>(),
+    );
+    return yield* new SaveConflict({
+      id: input.id,
+      basedOn: input.basedOn,
+      current: current.save,
+      changed: changed.results.map((file) => ({ path: file.path, removed: file.removed === 1 })),
+    });
+  });
+
+  const save = Effect.fn("ArtifactStore.save")(function* (input: SaveInput) {
+    const title = input.title === undefined ? null : yield* checked(Title, input.title);
+    yield* checkChanges(input.files, input.remove);
+    if (title === null && input.files.length + input.remove.length === 0) {
+      return yield* new InvalidSave({ message: "Nothing to save" });
+    }
+    const keys = yield* uploadKeys(input.files);
+    const now = yield* Clock.currentTimeMillis;
+    const token = crypto.randomUUID();
+    const [saved] = yield* attempt(() =>
+      db.batch<Artifact>([
+        db
+          .prepare(
+            `UPDATE artifacts
+             SET save = save + 1, save_token = ?, title = coalesce(?, title), updated_at = ?, updated_by = ?
+             WHERE id = ? AND save = ? AND ${UPLOADS_READY}
+             RETURNING ${ARTIFACT_COLUMNS}`,
+          )
+          .bind(token, title, now, input.by, input.id, input.basedOn, keys, now, input.files.length),
+        ...landFiles(input.id, token, input.files, input.remove, now),
+      ]),
+    );
+    return saved?.results[0] ?? (yield* explainRefusal(input));
+  });
+
+  const get = Effect.fn("ArtifactStore.get")(function* (id: string) {
+    const [artifacts, files] = yield* attempt(() =>
+      db.batch([
+        db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?`).bind(id),
+        db
+          .prepare(
+            `SELECT files.path, blobs.size FROM files JOIN blobs ON blobs.key = files.blob_key
+             WHERE files.artifact_id = ? ORDER BY files.path`,
+          )
+          .bind(id),
+      ]),
+    );
+    const artifact = artifacts?.results[0] as Artifact | undefined;
+    if (artifact === undefined) return yield* new ArtifactNotFound({ id });
+    return { ...artifact, files: (files?.results ?? []) as Array<ArtifactFile> };
+  });
+
+  const list = Effect.fn("ArtifactStore.list")(function* () {
+    const artifacts = yield* attempt(() =>
+      db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts ORDER BY updated_at DESC, id`).all<Artifact>(),
+    );
+    return artifacts.results;
+  });
+
+  const open = Effect.fn("ArtifactStore.open")(function* (id: string, path: string) {
+    const file = yield* attempt(() =>
+      db
+        .prepare(
+          `SELECT files.blob_key AS key, artifacts.save FROM files JOIN artifacts ON artifacts.id = files.artifact_id
+           WHERE files.artifact_id = ? AND files.path = ? AND files.blob_key IS NOT NULL`,
+        )
+        .bind(id, path)
+        .first<{ key: string; save: number }>(),
+    );
+    if (file === null) return yield* new FileNotFound({ id, path });
+    const object = yield* attempt(() => bucket.get(file.key));
+    if (object === null) {
+      return yield* new StorageFailure({ cause: new Error(`The stored bytes for ${id}/${path} are missing`) });
+    }
+    return { path, save: file.save, object };
+  });
+
+  const remove = Effect.fn("ArtifactStore.remove")(function* (id: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const results = yield* attempt(() =>
+      db.batch([
+        db
+          .prepare(
+            `UPDATE blobs SET expires_at = ? WHERE key IN (SELECT blob_key FROM files WHERE artifact_id = ?)`,
+          )
+          .bind(now, id),
+        db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
+        db.prepare("DELETE FROM artifacts WHERE id = ? RETURNING id").bind(id),
+      ]),
+    );
+    if (results[2]?.results.length !== 1) return yield* new ArtifactNotFound({ id });
+  });
+
+  const sweep = Effect.fn("ArtifactStore.sweep")(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const expired = yield* attempt(() =>
+      db
+        .prepare("SELECT key FROM blobs WHERE expires_at <= ? ORDER BY expires_at LIMIT ?")
+        .bind(now - SWEEP_DELAY_MS, SWEEP_BATCH)
+        .all<{ key: string }>(),
+    );
+    const keys = expired.results.map((blob) => blob.key);
+    if (keys.length === 0) return 0;
+    yield* attempt(() => bucket.delete(keys));
+    yield* attempt(() =>
+      db.prepare("DELETE FROM blobs WHERE key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(keys)).run(),
+    );
+    return keys.length;
+  });
+
+  return ArtifactStore.of({ upload, create, save, get, list, open, remove, sweep });
+};

@@ -1,0 +1,172 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #14162a);
+  --roll: light-dark(#e8ebf4, #20233d);
+  --ink: light-dark(#1d1f42, #eceefb);
+  --ink-settled: light-dark(#474b72, #b9bddb);
+  --ink-faded: light-dark(#696e90, #9297bb);
+  --signal: light-dark(#3a47d5, #a3adff);
+  --on-signal: light-dark(#ffffff, #14162a);
+  font: 400 1rem/1.5 "Familjen Grotesk Variable", system-ui, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+button {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: var(--signal);
+  color: var(--on-signal);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wordmark {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.notice {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  max-width: 34rem;
+  font-size: 1.25rem;
+}
+
+.list {
+  max-width: 60rem;
+  padding: 1.5rem clamp(1.25rem, 6vw, 5rem) 5rem;
+}
+
+.list > .wordmark {
+  margin-bottom: clamp(3rem, 12vh, 7rem);
+}
+
+.list ul {
+  display: grid;
+  gap: 0.25rem;
+  list-style: none;
+}
+
+.list li a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 2rem;
+  margin-inline: -0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  text-decoration: none;
+}
+
+.list li a:hover {
+  background: var(--roll);
+}
+
+.list .title {
+  overflow-wrap: anywhere;
+  font-size: clamp(1.375rem, 1.1rem + 1.2vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.list [data-ink="settled"] .title {
+  color: var(--ink-settled);
+}
+
+.list [data-ink="faded"] .title {
+  color: var(--ink-faded);
+}
+
+.list .when {
+  display: flex;
+  gap: 1rem;
+  color: var(--ink-faded);
+  font-size: 0.9375rem;
+}
+
+.list .when time {
+  min-width: 6.5rem;
+  text-align: end;
+}
+
+.viewer {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.viewer header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  background: var(--roll);
+}
+
+.viewer header h1 {
+  flex: 1;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer .status {
+  flex: none;
+  color: var(--ink-settled);
+  font-size: 0.9375rem;
+}
+
+.viewer iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.viewer .notice {
+  padding: clamp(3rem, 12vh, 7rem) clamp(1.25rem, 6vw, 5rem);
+}
+
+@media (max-width: 40rem) {
+  .list li a {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .list .when {
+    justify-content: space-between;
+  }
+}
