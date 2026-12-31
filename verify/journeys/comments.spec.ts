@@ -253,7 +253,7 @@ test("a jump within a page isn't another view, and older comments show on every 
   const content = pageContent(page);
   const guide = await agent.create("Guide", {
     "index.html": `<!doctype html><a href="#prices">Prices</a><p>Read this first.</p>
-      <section id="prices" style="margin-top: 200px"><p>Two visits a year.</p></section>`,
+      <section id="prices" style="margin-top: 200px"><p>Two visits a year.</p></section><a href="#top">Back to top</a>`,
   });
   await page.goto(`/a/${guide.id}`);
   await content.getByRole("link", { name: "Prices" }).click();
@@ -262,6 +262,10 @@ test("a jump within a page isn't another view, and older comments show on every 
   await page.reload();
   await openComments(page);
   await expectPinAt(page, 1, content.getByText("Two visits a year."));
+  await content.getByRole("link", { name: "Back to top" }).click();
+  await expect.poll(() => page.frames()[1]?.evaluate(() => location.hash)).toBe("#top");
+  await page.waitForTimeout(600);
+  await expect(pin(page, 1)).toBeVisible();
 
   const endless = await agent.create("Endless", {
     "index.html": `<!doctype html><a href="?q=${"x".repeat(3_000)}">Long way round</a><p>Still the same words.</p>`,

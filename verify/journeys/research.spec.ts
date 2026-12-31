@@ -301,6 +301,25 @@ test("an open row and its table keep up when an agent changes them", async ({ pa
   await expect(last).not.toContainText("Fig");
 });
 
+test("someone on the last page is taken to rows that are still there when an agent deletes the rest", async ({
+  page,
+  agent,
+}) => {
+  const id = await load(page, agent, "Roofers to thin out");
+  await page.goto(`/a/${id}`);
+  await data(page).getByRole("button", { name: "Next" }).click();
+  await expect(data(page)).toContainText("51 to 100 of 120");
+  await data(page).getByRole("button", { name: "Next" }).click();
+  await expect(data(page)).toContainText("101 to 120 of 120");
+  await agent.call("change_research", {
+    id,
+    statements: [{ sql: "DELETE FROM roofers WHERE rowid NOT IN (SELECT rowid FROM roofers ORDER BY rowid LIMIT 30)" }],
+  });
+  await expect(data(page).locator("tbody tr")).toHaveCount(30, { timeout: 12_000 });
+  await expect(data(page).getByRole("button", { name: "Row 1", exact: true })).toBeVisible();
+  await expect(data(page)).not.toContainText("101 to");
+});
+
 test("nothing is shared before a person has seen what people get", async ({ page, agent, appErrors, proof }) => {
   const id = await load(page, agent, "Roofers to share");
   await addSite(agent, id);

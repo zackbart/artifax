@@ -80,7 +80,7 @@ const decoded = (text: string) => {
   }
 };
 
-const isStart = (hash: string) => /^(#!?\/?)?$/.test(hash);
+const isStart = (hash: string) => /^(#!?\/?|#top)?$/i.test(hash);
 const isPlaceOnPage = (hash: string) => isStart(hash) || document.getElementById(decoded(hash.slice(1))) !== null;
 
 export const isInView = ({ view }: Anchor) => {

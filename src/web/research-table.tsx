@@ -9,6 +9,7 @@ import { RowButton } from "./ui/row-button.tsx";
 
 const ON_A_PAGE = 50;
 const count = new Intl.NumberFormat("en");
+const startOfLastPage = (rows: number) => Math.max(0, Math.ceil(rows / ON_A_PAGE) - 1) * ON_A_PAGE;
 
 interface OpenRow {
   readonly at: number;
@@ -36,7 +37,9 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
     queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
     refetchInterval: CHECK_EVERY_MS,
   });
-  if (page.data !== undefined && page.data !== shown) setShown(page.data);
+  const isPastTheEnd = page.data?.rows.length === 0 && from > 0;
+  if (isPastTheEnd) setFrom(Math.min(from - ON_A_PAGE, startOfLastPage(rows)));
+  else if (page.data !== undefined && page.data !== shown) setShown(page.data);
   const go = (to: number) => {
     setOpen(undefined);
     setFrom(to);
