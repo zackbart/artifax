@@ -16,8 +16,10 @@ import { Content } from "./content.ts";
 import { artifactsLayer, signedInLayer } from "./handlers.ts";
 import { Hq } from "./hq.ts";
 import type { Identify } from "./identity.ts";
+import { Removal } from "./removal.ts";
 import { Research } from "./research.ts";
 import { Search } from "./search.ts";
+import { cachedAs } from "./types.ts";
 
 export interface AppOptions {
   readonly db: D1Database;
@@ -70,6 +72,7 @@ export const createApp = (options: AppOptions) => {
   const services = Hq.layer(options).pipe(
     Layer.provideMerge(Layer.merge(Content.layer(options), Search.layer)),
     Layer.provideMerge(Research.layer(options.research)),
+    Layer.provideMerge(Removal.layer(eraseDeleted)),
     Layer.provideMerge(store),
   );
   const runtime = ManagedRuntime.make(services);
@@ -82,7 +85,7 @@ export const createApp = (options: AppOptions) => {
     ),
   );
   const agent = HttpRouter.toWebHandler(
-    agentLayer({ ...options, eraseDeleted }).pipe(Layer.provide(services), Layer.provide(HttpServer.layerServices)),
+    agentLayer(options).pipe(Layer.provide(services), Layer.provide(HttpServer.layerServices)),
   );
   const contentHost = new URL(options.contentOrigin).host;
   const appHost = new URL(options.appOrigin).host;
@@ -102,7 +105,9 @@ export const createApp = (options: AppOptions) => {
       }
       if (host !== appHost) return new Response("Not found", { status: 404 });
       if (pathname.startsWith("/api/")) return withHeaders(await api.handler(request), NEVER_A_PAGE);
-      return withHeaders(await options.assets.fetch(request), {
+      const asset = await options.assets.fetch(request);
+      return withHeaders(asset, {
+        "cache-control": cachedAs(asset.headers.get("cache-control") ?? "no-cache", asset.headers.get("content-type")),
         "content-security-policy": shellPolicy(options.contentOrigin),
         "referrer-policy": "same-origin",
         "x-content-type-options": "nosniff",

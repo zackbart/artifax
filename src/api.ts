@@ -59,6 +59,11 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       success: Artifact,
       error: [ArtifactNotFound, InvalidSave],
     }),
+    HttpApiEndpoint.delete("remove", "/artifacts/:id", {
+      params: { id: Schema.String },
+      success: Schema.Struct({ deleted: Schema.String }),
+      error: ArtifactNotFound,
+    }),
     HttpApiEndpoint.put("rename", "/artifacts/:id/title", {
       params: { id: Schema.String },
       payload: Schema.Struct({ title: Schema.String }),

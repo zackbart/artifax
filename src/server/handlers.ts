@@ -10,6 +10,7 @@ import { Content } from "./content.ts";
 import { docs } from "./docs.ts";
 import { handEdits } from "./hand-edits.ts";
 import type { Identify } from "./identity.ts";
+import { Removal } from "./removal.ts";
 import { Research } from "./research.ts";
 import { Search } from "./search.ts";
 
@@ -36,6 +37,7 @@ export const artifactsLayer = HttpApiBuilder.group(
     const store = yield* ArtifactStore;
     const content = yield* Content;
     const comments = yield* CommentStore;
+    const removal = yield* Removal;
     const search = yield* Search;
     const research = yield* Research;
     const stored = yield* ResearchFiles;
@@ -71,6 +73,7 @@ export const artifactsLayer = HttpApiBuilder.group(
         },
         Effect.catchTag("StorageFailure", Effect.die),
       ),
+      remove: ({ params }) => removal.artifact(params.id),
       rename: Effect.fnUntraced(
         function* ({ params, payload }) {
           const { author } = yield* Viewer;

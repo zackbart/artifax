@@ -85,8 +85,13 @@ test("a doc started from the dashboard belongs to the caller and opens empty", a
   });
 });
 
-test("asking again with the same id gives the same doc, and never brings back a deleted one", async () => {
-  const id = "retry234retry234";
+const removeByHand = (id: string) =>
+  app.fetch(new Request(`${APP}/api/artifacts/${id}`, { method: "DELETE" })).then(({ status }) => status);
+
+test.each([
+  { who: "an agent", id: "retry234retry234", remove: (id: string) => alice.call("delete_artifact", { id }) },
+  { who: "a person", id: "retry567retry567", remove: removeByHand },
+])("asking again with the same id gives the same doc, and never one $who deleted", async ({ id, remove }) => {
   const body = JSON.stringify({ title: "Minutes", id });
   const same = await Promise.all(Array.from({ length: 5 }, async () => (await start(body)).json()));
   expect(new Set(same.map((each) => JSON.stringify(each))).size).toBe(1);
@@ -105,7 +110,7 @@ test("asking again with the same id gives the same doc, and never brings back a 
     files: [{ text: "Agreed." }],
   });
 
-  await alice.call("delete_artifact", { id });
+  await remove(id);
   const refused = await start(body);
   expect([refused.status, await refused.json()]).toEqual([
     400,

@@ -23,6 +23,7 @@ import { CommentStore } from "../comments/store.ts";
 import { type Browser, takePictures } from "./camera.ts";
 import { Content } from "./content.ts";
 import { openFile, openWhole } from "./open-file.ts";
+import { Removal } from "./removal.ts";
 import { rewriteIn } from "./rewrite.ts";
 import { Research } from "./research.ts";
 import { keptType, UP_TO } from "./research-pages.ts";
@@ -512,13 +513,14 @@ const discussion = ({ id, anchor, resolvedAt, comments }: Thread) => ({
 
 const withPublicLink = (publicLink: string | null) => (publicLink === null ? {} : { publicLink });
 
-const handlers = ({ appOrigin, browser, eraseDeleted }: AgentLayerOptions) =>
+const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
   Tools.toLayer(
     Effect.gen(function* () {
       const store = yield* ArtifactStore;
       const content = yield* Content;
       const comments = yield* CommentStore;
 
+      const removal = yield* Removal;
       const search = yield* Search;
       const research = yield* Research;
       const stored = yield* ResearchFiles;
@@ -719,14 +721,7 @@ const handlers = ({ appOrigin, browser, eraseDeleted }: AgentLayerOptions) =>
           },
           Effect.catchTag("StorageFailure", Effect.die),
         ),
-        delete_artifact: ({ id }) =>
-          store
-            .remove(id)
-            .pipe(
-              Effect.andThen(eraseDeleted),
-              Effect.as({ deleted: id }),
-              Effect.catchTag("StorageFailure", Effect.die),
-            ),
+        delete_artifact: ({ id }) => removal.artifact(id),
         list_comments: ({ id, resolved = false }) =>
           comments.list(id).pipe(
             Effect.map((threads) => ({
@@ -815,7 +810,6 @@ const handlers = ({ appOrigin, browser, eraseDeleted }: AgentLayerOptions) =>
 interface AgentLayerOptions {
   readonly appOrigin: string;
   readonly browser: Browser;
-  readonly eraseDeleted: Effect.Effect<void>;
 }
 
 export const agentLayer = (options: AgentLayerOptions) =>

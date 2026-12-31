@@ -28,6 +28,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Search every title and the words inside, across the whole team
 - [x] Pin the ones everyone needs, so they show first
 - [x] Start a new page or deck from a copy
+- [x] Delete anything yourself, once artifax has checked you mean it
 - [x] List, search and start docs from a dashboard of your own
 - [x] Share a page, slides or research with someone outside the team, and stop sharing any time
 - [ ] Put it online with your team's sign-in
@@ -52,8 +53,8 @@ flowchart TB
   dashboard(["Your own dashboard"])
   guests(["Someone you sent a public link"])
 
-  access -->|open, comment, write, share| artifax
-  connecta -->|make, read, change, look| artifax
+  access -->|open, comment, write, share, delete| artifax
+  connecta -->|make, read, change, look, delete| artifax
   dashboard -->|list, search, start docs| artifax
   guests -->|only see that one page| artifax
 

@@ -578,6 +578,9 @@ test("stored files can't run script, and only safe ones open in place", async ()
       served,
     ]);
     expect(headers.get("x-content-type-options")).toBe("nosniff");
+    expect(headers.get("cache-control")).toBe(
+      served.startsWith("text/html") ? "private, no-cache, no-transform" : "private, no-cache",
+    );
     const policy = headers.get("content-security-policy");
     expect(policy).toMatch(path === "paper.pdf" ? /^script-src 'none'$/ : /^default-src 'none';.*; sandbox$/);
   }
@@ -801,7 +804,10 @@ test("files that took too long to arrive are refused as late, not as missing res
 const uploading = () =>
   env.DB.prepare("SELECT count(*) AS n FROM blobs WHERE expires_at IS NOT NULL").first<number>("n");
 
-test("deleting research erases its database and files, and a late write can't bring them back", async () => {
+test.each([
+  { who: "an agent", remove: (id: string) => alice.call("delete_artifact", { id }) },
+  { who: "a person", remove: (id: string) => api(id, { method: "DELETE" }) },
+])("research $who deletes loses its database and files, and a late write can't bring them back", async ({ remove }) => {
   const before = await storedKeys();
   const id = await start();
   await change(id, "CREATE TABLE plants (name TEXT)");
@@ -811,7 +817,7 @@ test("deleting research erases its database and files, and a late write can't br
   const late = send(`${link}/late.txt`, readable, { "content-length": "4" });
   const writer = writable.getWriter();
   await writer.write(new Uint8Array(2));
-  await alice.call("delete_artifact", { id });
+  await remove(id);
   await writer.write(new Uint8Array(2));
   await writer.close();
   expect((await late).status).toBe(404);

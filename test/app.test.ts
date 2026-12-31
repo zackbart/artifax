@@ -5,9 +5,17 @@ import { APP, options } from "./options.ts";
 
 const { contentOrigin: CONTENT } = options;
 
+const asset = (path: string) =>
+  new Response(path, {
+    headers: {
+      "cache-control": "public, max-age=0, must-revalidate",
+      "content-type": path.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8",
+    },
+  });
+
 const app = createApp({
   ...options,
-  assets: { fetch: async () => new Response("<!doctype html>") } as unknown as Fetcher,
+  assets: { fetch: async (request: Request) => asset(new URL(request.url).pathname) } as unknown as Fetcher,
   identify: async (request) => {
     const author = request.headers.get("x-test-user");
     if (author === "keys-down@example.com") return { ok: false, status: 503 };
@@ -62,6 +70,25 @@ test("a page and its relative files open from the content domain, locked down", 
   expect(again.status).toBe(304);
 });
 
+test("nothing on the way may add to HTML artifax serves, and everything else can still be compressed", async () => {
+  const cacheOf = async (address: string | URL, headers: Record<string, string> = {}) =>
+    (await app.fetch(new Request(address, { headers }))).headers.get("cache-control");
+  const page = await create();
+  const doc = await alice.create("Notes", { "doc.md": "Hello" });
+  const url = await contentUrl(page.id);
+  const { etag } = Object.fromEntries((await app.fetch(new Request(url))).headers);
+  for (const address of [url, await contentUrl(doc.id)]) {
+    expect(await cacheOf(address)).toBe("private, no-cache, no-transform");
+  }
+  expect(await cacheOf(url, { "if-none-match": etag! })).toBe("private, no-cache, no-transform");
+  expect(await cacheOf(new URL("css/site.css", url))).toBe("private, no-cache");
+  for (const path of ["/", `/a/${page.id}`]) {
+    expect(await cacheOf(`${APP}${path}`)).toBe("public, max-age=0, must-revalidate, no-transform");
+  }
+  expect(await cacheOf(`${APP}/assets/main.js`)).toBe("public, max-age=0, must-revalidate");
+  expect(await cacheOf(`${CONTENT}/bridge.js`)).toBe("no-cache");
+});
+
 test("a link opens only what it was made for", async () => {
   const [first, second] = [await create(), await create()];
   const url = await contentUrl(first.id);
@@ -91,10 +118,9 @@ test("the API needs sign-in, and a page can't call it", async () => {
   expect((await get(`/artifacts/${id}`, { origin: APP })).status).toBe(200);
 });
 
-test("the public address can't create, delete or act as an agent", async () => {
+test("the public address can't create or act as an agent", async () => {
   const { id } = await create();
   const attempts = [
-    ["DELETE", `/api/artifacts/${id}`],
     ["POST", "/api/artifacts"],
     ["POST", "/agent/mcp"],
     ["POST", "/mcp"],
@@ -242,6 +268,29 @@ test("a deleted page stops opening", async () => {
   expect((await get(`/artifacts/${page.id}`)).status).toBe(404);
   expect((await app.fetch(new Request(url))).status).toBe(404);
   expect(await alice.refusal("delete_artifact", { id: page.id })).toContain("may have been deleted");
+});
+
+test("only someone signed in can delete by hand, from artifax itself, and once is enough", async () => {
+  const { id } = await create();
+  const page = await contentUrl(id);
+  const remove = (headers: Record<string, string>, url = `${APP}/api/artifacts/${id}`) =>
+    app.fetch(new Request(url, { method: "DELETE", headers }));
+  const bobs = { "x-test-user": "bob@example.com" };
+  expect((await remove({})).status).toBe(401);
+  for (const origin of ["null", CONTENT]) expect((await remove({ ...bobs, origin })).status).toBe(403);
+  expect((await remove(bobs, page)).status).not.toBe(200);
+  const throughHq = new Request(`https://artifax.internal/api/artifacts/${id}`, { method: "DELETE" });
+  expect((await app.hq(throughHq, "bob@example.com")).status).toBe(404);
+  const asHqRoute = new Request(`https://artifax.internal/hq/artifacts/${id}`, { method: "DELETE" });
+  expect((await app.hq(asHqRoute, "bob@example.com")).status).toBe(404);
+  expect((await get(`/artifacts/${id}`)).status).toBe(200);
+
+  const deleted = await remove({ ...bobs, origin: APP });
+  expect([deleted.status, await deleted.json()]).toEqual([200, { deleted: id }]);
+  expect((await get(`/artifacts/${id}`)).status).toBe(404);
+  expect((await app.fetch(new Request(page))).status).toBe(404);
+  expect((await remove(bobs)).status).toBe(404);
+  expect(await alice.refusal("read_artifact", { id })).toContain("may have been deleted");
 });
 
 test("no API response can act as a page, whatever it carries", async () => {

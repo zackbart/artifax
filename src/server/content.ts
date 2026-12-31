@@ -12,7 +12,7 @@ import { type FoundFile, ResearchFiles } from "../research/store.ts";
 import { openFile } from "./open-file.ts";
 import { type Reader, Research } from "./research.ts";
 import { researchPages } from "./research-pages.ts";
-import { typeOf, TYPES } from "./types.ts";
+import { cachedAs, typeOf, TYPES } from "./types.ts";
 
 const LINK_LIFETIME_MS = 12 * 60 * 60 * 1000;
 const UPLOAD_LINK_LIFETIME_MS = 15 * 60 * 1000;
@@ -193,7 +193,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
         const type = typeOf(path);
         const headers = new Headers({
           "access-control-allow-origin": "*",
-          "cache-control": "private, no-cache",
+          "cache-control": cachedAs("private, no-cache", type),
           "content-security-policy": policy(isFramed ? undefined : options.appOrigin),
           "content-type": type,
           etag,
