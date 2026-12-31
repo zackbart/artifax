@@ -85,6 +85,7 @@ export class ArtifactStore extends Context.Service<
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPinned(id: string, isPinned: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
+    dataChanged(id: string, by?: string): Effect.Effect<void>;
     findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
     list(most?: number): Effect.Effect<ReadonlyArray<Artifact>, StorageFailure>;
@@ -321,6 +322,16 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     return changed ?? (yield* new ArtifactNotFound({ id }));
   });
 
+  const dataChanged = Effect.fn("ArtifactStore.dataChanged")(function* (id: string, by?: string) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* attempt(() =>
+      db
+        .prepare("UPDATE artifacts SET updated_at = ?, updated_by = coalesce(?, updated_by) WHERE id = ?")
+        .bind(now, by ?? null, id)
+        .run(),
+    ).pipe(Effect.catchTag("StorageFailure", Effect.logError));
+  });
+
   const findPublic = Effect.fn("ArtifactStore.findPublic")(function* (key: string) {
     const id = yield* attempt(() =>
       db.prepare("SELECT id FROM artifacts WHERE public_key = ?").bind(key).first<string>("id"),
@@ -445,6 +456,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     copy,
     setPublic,
     setPinned,
+    dataChanged,
     findPublic,
     get,
     list,
