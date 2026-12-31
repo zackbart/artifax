@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
 import { ArtifactNotFound, FileNotFound, type StorageFailure } from "../artifacts/model.ts";
 import { type Folder, ResearchRefused, type StoredFile } from "./model.ts";
-import { isNamedBy } from "./path.ts";
+import { checkPath, isNamedBy } from "./path.ts";
 
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
 const UPLOADS_AT_ONCE = 6;
@@ -45,7 +45,7 @@ export class ResearchFiles extends Context.Service<
       id: string,
       files: ReadonlyArray<NewFile>,
     ): Effect.Effect<ReadonlyArray<StoredFile>, ArtifactNotFound | ResearchRefused | StorageFailure>;
-    list(id: string, wanted: Wanted): Effect.Effect<Folder, StorageFailure>;
+    list(id: string, wanted: Wanted): Effect.Effect<Folder, ResearchRefused | StorageFailure>;
     count(id: string, path?: string): Effect.Effect<number, StorageFailure>;
     find(
       id: string,
@@ -68,7 +68,13 @@ const IS_WANTED = `(research_files.path = wanted.value
   OR (substr(wanted.value, -1) = '/' AND substr(research_files.path, 1, length(wanted.value)) = wanted.value))`;
 
 const withoutSlash = (path: string) => path.replace(/\/+$/, "");
-const start = (folder: string) => (withoutSlash(folder) === "" ? "" : `${withoutSlash(folder)}/`);
+
+const start = Effect.fnUntraced(function* (folder: string) {
+  if (withoutSlash(folder) === "") return "";
+  const path = folder.replace(/\/$/, "");
+  yield* checkPath(path);
+  return `${path}/`;
+});
 
 const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
   const keepFindable = Effect.fnUntraced(function* (uploads: string) {
@@ -151,7 +157,7 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
     id: string,
     { folder = "", search = "", after = "" }: Wanted,
   ) {
-    const inside = start(folder);
+    const inside = yield* start(folder);
     const found = yield* attempt(() =>
       db
         .prepare(
@@ -163,7 +169,9 @@ const make = (db: D1Database, bucket: Bucket): ResearchFiles["Service"] => {
            SELECT iif(slash = 0, path, substr(path, 1, length(?2) + slash)) AS entry,
              max(slash) > 0 AS isFolder, count(*) AS files, max(type) AS type, max(size) AS size
            FROM inside JOIN blobs ON blobs.key = blob_key
-           GROUP BY entry HAVING entry > ?4 ORDER BY entry LIMIT ?5`,
+           GROUP BY entry
+           HAVING ?4 = '' OR (isFolder = (?4 LIKE '%/') AND entry > ?4) OR isFolder < (?4 LIKE '%/')
+           ORDER BY isFolder DESC, entry LIMIT ?5`,
         )
         .bind(id, inside, search, after, FILES_ON_A_PAGE + 1)
         .all<{ entry: string; isFolder: number; files: number; type: string; size: number }>(),

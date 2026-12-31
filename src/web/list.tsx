@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Artifact } from "../artifacts/model.ts";
 import { getMe, listArtifacts, setPinned, startDoc } from "./api.ts";
 import { AboutArtifact, Drawing } from "./about-artifact.tsx";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { SearchResults } from "./search-results.tsx";
 import { Button } from "./ui/button.tsx";
 import { PinToggle } from "./ui/pin-toggle.tsx";
@@ -30,7 +31,7 @@ export function ArtifactList() {
   const artifacts = useQuery({
     queryKey: ["artifacts"],
     queryFn: ({ signal }) => listArtifacts(signal),
-    refetchInterval: 15_000,
+    refetchInterval: ({ state }) => (state.status === "error" ? CHECK_EVERY_MS : 15_000),
   });
   const [shown, setShown] = useState(shownInAddress);
   const [words, setWords] = useState(wordsInAddress);
@@ -70,7 +71,7 @@ export function ArtifactList() {
             />
           </Tabs>
         ) : (
-          (me.isError || artifacts.isError) && (
+          (didNotLoad(me) || didNotLoad(artifacts)) && (
             <div className="notice">
               <p>Your pages didn't load.</p>
               <Button

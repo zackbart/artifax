@@ -2,7 +2,8 @@ import { Effect, Schema } from "effect";
 import type { ArtifactNotFound, FileNotFound, StorageFailure } from "../artifacts/model.ts";
 import { ResearchRefused, Value } from "../research/model.ts";
 import type { FoundFile, ResearchFiles } from "../research/store.ts";
-import { checkPath, type Reader, type Research } from "./research.ts";
+import { checkPath } from "../research/path.ts";
+import type { Reader, Research } from "./research.ts";
 import { typeOf, UNKNOWN_TYPE } from "./types.ts";
 
 const LONGEST_QUESTION = 3_000_000;

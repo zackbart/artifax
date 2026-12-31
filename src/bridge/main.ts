@@ -1,17 +1,19 @@
-import { type Found, framesOf, partsOf, readPage, stillThere } from "./anchor.ts";
-import type { FromPage, ToPage, Watched } from "./messages.ts";
+import { type Found, framesOf, isInView, partsOf, readPage, stillThere, viewNow } from "./anchor.ts";
+import type { FromPage, Place, ToPage, Watched } from "./messages.ts";
 import { startPicking } from "./picking.ts";
 import { bringIntoView, isHidden, visiblePart } from "./visible.ts";
 import { startWriting } from "./writing.ts";
 
 const ENTRY_PATH = "index.html";
 const LOOK_AGAIN_AFTER_MS = 250;
+const NOTICE_WITHIN_MS = 250;
 const SHARE_OF_TIME_LOOKING = 1 / 20;
 
 const page = decodeURIComponent(location.pathname.split("/").slice(3).join("/")) || ENTRY_PATH;
 
 let watched: ReadonlyArray<Watched> = [];
 let lastPlaces = "";
+let lastView = viewNow();
 let waiting = false;
 let mayLookAt = 0;
 let nextLook: number | undefined;
@@ -50,17 +52,20 @@ const report = () => {
 };
 
 const reportPlaces = () => {
-  const lost = watched.filter(({ id, anchor }) => {
+  const inView = watched.filter(({ anchor }) => isInView(anchor));
+  const lost = inView.filter(({ id, anchor }) => {
     const place = found.get(id);
     return place === undefined || !stillThere(place, anchor);
   });
   if (lost.length > 0) lookWhenItCan(lost);
-  const places = [...found].map(([id, { target, changed }]) => ({
-    id,
-    rect: visiblePart(target),
-    hidden: isHidden(target),
-    changed,
-  }));
+  const places = watched.flatMap((each): ReadonlyArray<Place> => {
+    const { id } = each;
+    if (!inView.includes(each)) return [{ id, rect: null, hidden: false, changed: false, elsewhere: true }];
+    const place = found.get(id);
+    if (place === undefined) return [];
+    const { target, changed } = place;
+    return [{ id, rect: visiblePart(target), hidden: isHidden(target), changed }];
+  });
   const text = JSON.stringify(places);
   if (text === lastPlaces) return;
   lastPlaces = text;
@@ -71,6 +76,14 @@ const reportSoon = () => {
   if (waiting || (watched.length === 0 && !writing.isHolding())) return;
   waiting = true;
   requestAnimationFrame(report);
+};
+
+const noticeView = () => {
+  const view = viewNow();
+  if (view === lastView) return;
+  lastView = view;
+  send({ artifax: "at", view });
+  reportSoon();
 };
 
 const watch = (all: ReadonlyArray<Watched>) => {
@@ -109,5 +122,7 @@ document.addEventListener("DOMContentLoaded", () => {
     characterData: true,
     attributes: true,
   });
-  send({ artifax: "ready", page, parts: [...partsOf(), ...framesOf()] });
+  lastView = viewNow();
+  send({ artifax: "ready", page, view: lastView, parts: [...partsOf(), ...framesOf()] });
+  window.setInterval(noticeView, NOTICE_WITHIN_MS);
 });

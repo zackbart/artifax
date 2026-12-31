@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
 import { ENTRY_PATH, KIND_NAMES, RESEARCH_PATH } from "../artifacts/main-file.ts";
-import { type ArtifactNotFound, FileNotFound, FilePath, type StorageFailure } from "../artifacts/model.ts";
+import { type ArtifactNotFound, FileNotFound, type StorageFailure } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textIn, textsIn } from "../artifacts/text.ts";
 import { type Allowed, allowedIn, isQueryName, mayOpen, PUBLIC_PATH } from "../kinds/research/public.ts";
@@ -62,9 +62,6 @@ const isFromFile = (value: Value | FromFile): value is FromFile => typeof value 
 const MOST_BYTES_AT_ONCE = 25_000_000;
 const UNKNOWN_QUERY = "There is no query by that name for this page.";
 const DID_NOT_WORK = "That query didn't work.";
-
-export const checkPath = (path: string) =>
-  Schema.decodeEffect(FilePath)(path).pipe(Effect.mapError(({ message }) => new ResearchRefused({ message })));
 
 const make = Effect.fnUntraced(function* (databases: Databases) {
   const store = yield* ArtifactStore;

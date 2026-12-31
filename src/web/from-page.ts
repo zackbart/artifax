@@ -1,4 +1,4 @@
-import { BIGGEST_FILE, LONGEST_DOC } from "../limits.ts";
+import { BIGGEST_FILE, LONGEST_DOC, LONGEST_VIEW } from "../limits.ts";
 import type { Words } from "../artifacts/model.ts";
 import type { DocState, FromPage, Place, Rect } from "../bridge/messages.ts";
 import type { Anchor } from "../comments/model.ts";
@@ -40,10 +40,13 @@ const isWords = (value: unknown): value is Words =>
 
 const isAround = (value: unknown) => isFields(value) && isText(value["before"], 32) && isText(value["after"], 32);
 
+const viewIn = (value: unknown) => (isText(value, LONGEST_VIEW) && /^($|[?#])/.test(value) ? value : undefined);
+
 const isAnchor = (value: unknown): value is Anchor =>
   isFields(value) &&
   (value["kind"] === "part" || value["kind"] === "words") &&
   isText(value["page"], 255) &&
+  value["view"] === undefined &&
   isText(value["selector"], 4_000) &&
   isText(value["tag"], 100) &&
   isText(value["text"], 1_000) &&
@@ -65,11 +68,12 @@ const readFromDoc = (data: Fields): FromPage | undefined => {
 
 export const readFromPage = (data: unknown): FromPage | undefined => {
   if (!isFields(data)) return undefined;
-  const { artifax, page, parts, spot, places, inFrames, rect, anchor, words, shown } = data;
-  if (artifax === "ready" && isText(page, 255) && isPaths(parts)) return { artifax, page, parts };
-  if (artifax === "at" && isText(spot, 200)) return { artifax, spot };
+  const { artifax, page, parts, view, places, inFrames, rect, anchor, words, shown } = data;
+  if (artifax === "ready" && isText(page, 255) && isPaths(parts))
+    return { artifax, page, parts, view: viewIn(view) ?? "" };
+  if (artifax === "at") return { artifax, view: viewIn(view) ?? "" };
   if (artifax === "hover" && isRectOrNull(rect)) return { artifax, rect };
-  if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor };
+  if (artifax === "picked" && isAnchor(anchor)) return { artifax, anchor, view: viewIn(view) };
   if (artifax === "chosen" && isWords(words) && isText(shown, LONGEST_WORDS)) return { artifax, words, shown };
   if (artifax === "cancelled" || artifax === "here" || artifax === "leave") return { artifax };
   if (artifax === "places" && Array.isArray(places) && places.length <= MOST_PLACES && places.every(isPlace)) {

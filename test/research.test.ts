@@ -447,6 +447,60 @@ test("a folder with many files comes in pages, and search looks inside every fol
   expect(await found({ search: "%" })).toEqual([]);
 });
 
+test("folders come before files, and no page skips or repeats one", async () => {
+  const id = await start();
+  const add = (paths: ReadonlyArray<string>) =>
+    alice.call("add_research_files", { id, files: paths.map((path) => ({ path, text: "x" })) });
+  const numbered = (count: number, name: (at: string) => string) =>
+    Array.from({ length: count }, (_, at) => name(String(at).padStart(3, "0")));
+  await add(numbered(120, (at) => `photos/a${at}.png`));
+  await add(numbered(70, (at) => `photos/house ${at}/front.png`));
+  await add(numbered(50, (at) => `photos/z${at}/front.png`));
+  await add(["photos/interior", "photos/interior/oven.png"]);
+  const seen: Array<ReadonlyArray<string>> = [];
+  let after: string | undefined;
+  do {
+    const page = await list(id, { folder: "photos", ...(after !== undefined && { after }) });
+    seen.push([...page.folders, ...page.files].map(({ path }) => path));
+    after = page.next;
+  } while (after !== undefined);
+  expect(seen.map(({ length }) => length)).toEqual([100, 100, 42]);
+  const all = seen.flat();
+  expect(new Set(all).size).toBe(242);
+  expect(all.findIndex((path) => !path.endsWith("/"))).toBe(121);
+  expect(all).toContain("photos/interior");
+  expect(all).toContain("photos/interior/");
+});
+
+test("a folder that isn't a relative path is refused, the way adding a file there is", async () => {
+  const id = await start();
+  await upload(id, "photos/a.png", "x");
+  for (const folder of ["photos", "photos/"]) expect((await list(id, { folder })).files).toHaveLength(1);
+  for (const folder of ["", "/"]) expect((await list(id, { folder })).folders).toHaveLength(1);
+  const added = await alice.refusal("add_research_files", { id, files: [{ path: "/photos/b.png", text: "x" }] });
+  expect(added).toContain("Use a relative path");
+  for (const folder of ["/photos/", "../photos", "photos//"]) {
+    expect(await alice.refusal("list_research_files", { id, folder })).toContain("Use a relative path");
+  }
+  const { contentUrl } = await (await api(id)).json<{ contentUrl: string }>();
+  expect((await app.fetch(new Request(`${contentUrl}_research/list?folder=/photos/`))).status).toBe(400);
+});
+
+test("agents hear what research can't do before or when they try it", async () => {
+  const id = await start();
+  await upload(id, "notes/method.md", "Rang them.");
+  const { tools } = await (await alice.connected()).listTools();
+  const about = (name: string) => tools.find((tool) => tool.name === name)?.description;
+  expect(about("copy_artifact")).toContain("Research can't be copied yet");
+  expect(about("create_artifact")).toContain("research.json, with or without its page");
+  const edits = [{ find: "Rang", replace: "Called" }];
+  const stored = await alice.refusal("edit_artifact", { id, path: "notes/method.md", edits });
+  expect(stored).toContain("add_research_files");
+  const missing = await alice.refusal("edit_artifact", { id, path: "notes/nope.md", edits });
+  expect(missing).toContain("There is no notes/nope.md");
+  expect(missing).not.toContain("add_research_files");
+});
+
 test("a long text file reads in parts that join up, and anything else gets a link", async () => {
   const id = await start();
   const text = "é🌿a".repeat(20_000);

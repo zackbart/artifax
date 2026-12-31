@@ -18,6 +18,7 @@ export interface Place {
   readonly rect: Rect | null;
   readonly hidden: boolean;
   readonly changed: boolean;
+  readonly elsewhere?: boolean;
 }
 
 export type DocState = "saved" | "saving" | "failed";
@@ -39,13 +40,13 @@ export type ToPage =
   | { readonly artifax: "reveal"; readonly id: string };
 
 export type FromPage =
-  | { readonly artifax: "ready"; readonly page: string; readonly parts: ReadonlyArray<string> }
-  | { readonly artifax: "at"; readonly spot: string }
+  | { readonly artifax: "ready"; readonly page: string; readonly view: string; readonly parts: ReadonlyArray<string> }
+  | { readonly artifax: "at"; readonly view: string }
   | { readonly artifax: "leave" }
   | { readonly artifax: "here" }
   | { readonly artifax: "places"; readonly places: ReadonlyArray<Place>; readonly inFrames?: boolean }
   | { readonly artifax: "hover"; readonly rect: Rect | null }
-  | { readonly artifax: "picked"; readonly anchor: Anchor }
+  | { readonly artifax: "picked"; readonly anchor: Anchor; readonly view: string | undefined }
   | { readonly artifax: "chosen"; readonly words: Words; readonly shown: string }
   | { readonly artifax: "cancelled" }
   | { readonly artifax: "saveDoc"; readonly was: string; readonly now: string }

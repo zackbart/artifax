@@ -1,11 +1,12 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import type { Table, Value } from "../research/model.ts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { Page, Table, Value } from "../research/model.ts";
 import { getResearchPage, getResearchRow } from "./api.ts";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { Button } from "./ui/button.tsx";
+import { takeFocus } from "./ui/focus.ts";
 import { RowButton } from "./ui/row-button.tsx";
 
-const CHECK_EVERY_MS = 4_000;
 const ON_A_PAGE = 50;
 const count = new Intl.NumberFormat("en");
 
@@ -13,6 +14,7 @@ interface OpenRow {
   readonly at: number;
   readonly print: string;
   readonly columns: ReadonlyArray<string>;
+  readonly button: HTMLElement;
 }
 
 interface TableProps {
@@ -27,26 +29,44 @@ function Cell({ value }: { readonly value: typeof Value.Type }) {
 export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   const [from, setFrom] = useState(0);
   const [open, setOpen] = useState<OpenRow>();
+  const [shown, setShown] = useState<Page & { readonly first: number }>();
+  const sheet = useRef<HTMLElement>(null);
   const page = useQuery({
     queryKey: ["research", id, "page", name, rows, from],
     queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
-    placeholderData: keepPreviousData,
     refetchInterval: CHECK_EVERY_MS,
   });
+  if (page.data !== undefined && page.data !== shown) setShown(page.data);
   const go = (to: number) => {
     setOpen(undefined);
     setFrom(to);
   };
+  const close = () => {
+    setOpen(undefined);
+    open?.button.focus();
+  };
+  const closeWithEscape = useEffectEvent(({ key }: KeyboardEvent) => {
+    const { activeElement, body } = document;
+    if (key === "Escape" && (activeElement === body || sheet.current?.contains(activeElement) === true)) close();
+  });
+  const isOpenAtAll = open !== undefined;
+  useEffect(() => {
+    if (!isOpenAtAll) return undefined;
+    const listener = (event: KeyboardEvent) => closeWithEscape(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpenAtAll]);
 
-  if (page.data === undefined) {
-    return <div className="sheet">{page.isError && <p className="notice">This table didn't load.</p>}</div>;
+  const hasFailed = didNotLoad(page);
+  if (shown === undefined) {
+    return <div className="sheet">{hasFailed && <p className="notice">This table didn't load. Trying again.</p>}</div>;
   }
-  const { columns, rows: shown, prints, hasMore, first } = page.data;
-  const isLoading = page.isPlaceholderData;
+  const { columns, rows: values, prints, hasMore, first } = shown;
+  const isLoading = first !== from;
   const place = open === undefined ? -1 : open.at - first;
   const isOnThisPage = place >= 0 && place < ON_A_PAGE;
   return (
-    <section className="sheet" aria-label={name} aria-busy={isLoading}>
+    <section ref={sheet} className="sheet" aria-label={name} aria-busy={isLoading}>
       <div className="rows" key={first}>
         <table>
           <thead>
@@ -60,20 +80,24 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((values, index) => {
+            {values.map((row, index) => {
               const at = first + index;
               const print = prints[index] ?? "";
               const isOpen = open?.at === at && open.print === print;
               return (
                 <tr key={at} data-open={isOpen}>
                   <th scope="row">
-                    <RowButton label={`Row ${at + 1}`} isOpen={isOpen} onClick={() => setOpen({ at, print, columns })}>
+                    <RowButton
+                      label={`Row ${at + 1}`}
+                      isOpen={isOpen}
+                      onClick={(button) => setOpen({ at, print, columns, button })}
+                    >
                       {count.format(at + 1)}
                     </RowButton>
                   </th>
                   {columns.map((column, position) => (
                     <td key={column}>
-                      <Cell value={values[position] ?? null} />
+                      <Cell value={row[position] ?? null} />
                     </td>
                   ))}
                 </tr>
@@ -81,12 +105,17 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
             })}
           </tbody>
         </table>
-        {shown.length === 0 && <p className="notice">No rows yet.</p>}
+        {values.length === 0 && <p className="notice">No rows yet.</p>}
       </div>
-      {(first > 0 || hasMore) && (
+      {(first > 0 || hasMore || hasFailed) && (
         <footer>
+          {hasFailed && (
+            <p role="alert">
+              {isLoading ? "Those rows didn't load. Trying again." : "These rows may be out of date. Trying again."}
+            </p>
+          )}
           <span>
-            {count.format(first + 1)} to {count.format(first + shown.length)} of {count.format(rows)}
+            {count.format(first + 1)} to {count.format(first + values.length)} of {count.format(rows)}
           </span>
           <Button look="quiet" disabled={isLoading || first === 0} onClick={() => go(Math.max(0, first - ON_A_PAGE))}>
             Previous
@@ -98,18 +127,19 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
       )}
       {open !== undefined && isOnThisPage && (
         <WholeRow
+          key={`${open.at} ${open.print}`}
           id={id}
           table={name}
           {...open}
           hasMoved={prints[place] !== open.print}
-          onClose={() => setOpen(undefined)}
+          onClose={close}
         />
       )}
     </section>
   );
 }
 
-interface WholeRowProps extends OpenRow {
+interface WholeRowProps extends Omit<OpenRow, "button"> {
   readonly id: string;
   readonly table: string;
   readonly hasMoved: boolean;
@@ -128,14 +158,14 @@ function WholeRow({ id, table, at, print, columns, hasMoved, onClose }: WholeRow
   });
   const isChanged = hasMoved || row.data === null;
   return (
-    <aside className="panel whole-row" aria-label={`Row ${at + 1}`}>
+    <aside ref={takeFocus} tabIndex={-1} className="panel whole-row" aria-label={`Row ${at + 1}`}>
       <header>
         <h2>Row {count.format(at + 1)}</h2>
         <Button look="quiet" onClick={onClose}>
           Close
         </Button>
       </header>
-      {!isChanged && row.isError && <p role="alert">This row didn't load.</p>}
+      {!isChanged && didNotLoad(row) && <p role="alert">This row didn't load. Trying again.</p>}
       {isChanged && <p role="alert">This table changed. The rows are up to date now, so choose one again.</p>}
       <dl>
         {!isChanged &&

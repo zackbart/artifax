@@ -4,13 +4,18 @@ import type { ReactNode } from "react";
 interface RowButtonProps {
   readonly label: string;
   readonly isOpen: boolean;
-  readonly onClick: () => void;
+  readonly onClick: (button: HTMLElement) => void;
   readonly children: ReactNode;
 }
 
 export function RowButton({ label, isOpen, onClick, children }: RowButtonProps) {
   return (
-    <Button className="row-button" aria-label={label} aria-expanded={isOpen} onClick={onClick}>
+    <Button
+      className="row-button"
+      aria-label={label}
+      aria-expanded={isOpen}
+      onClick={(event) => onClick(event.currentTarget)}
+    >
       {children}
     </Button>
   );

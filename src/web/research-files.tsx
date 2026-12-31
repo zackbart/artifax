@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { getResearchFiles } from "./api.ts";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { Button } from "./ui/button.tsx";
 import { SearchField } from "./ui/search-field.tsx";
 
@@ -35,6 +36,7 @@ export function ResearchFiles({ id, contentUrl }: FilesProps) {
     initialPageParam: "",
     getNextPageParam: ({ next }) => next,
     placeholderData: keepPreviousData,
+    refetchInterval: CHECK_EVERY_MS,
   });
   const go = (to: string) => {
     setSearch("");
@@ -42,7 +44,9 @@ export function ResearchFiles({ id, contentUrl }: FilesProps) {
   };
   const addressOf = (path: string) =>
     `${contentUrl}_research/files/${path.split("/").map(encodeURIComponent).join("/")}`;
-  const pages = found.data?.pages ?? [];
+  const hasFailed = didNotLoad(found);
+  const isOld = hasFailed && found.data !== undefined && !found.isPlaceholderData;
+  const pages = hasFailed && !isOld ? [] : (found.data?.pages ?? []);
   const folders = pages.flatMap((page) => page.folders);
   const files = pages.flatMap((page) => page.files);
 
@@ -84,8 +88,12 @@ export function ResearchFiles({ id, contentUrl }: FilesProps) {
           </li>
         ))}
       </ul>
-      {found.isError && <p className="notice">The files didn't load.</p>}
-      {found.isSuccess && folders.length + files.length === 0 && (
+      {hasFailed && (
+        <p className="notice" role="alert">
+          {isOld ? "These files may be out of date. Trying again." : "The files didn't load. Trying again."}
+        </p>
+      )}
+      {!hasFailed && found.isSuccess && folders.length + files.length === 0 && (
         <p className="notice">{words === "" ? "Nothing here." : `No file has "${words}" in its name.`}</p>
       )}
       {found.hasNextPage && (

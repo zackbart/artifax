@@ -92,7 +92,7 @@ const showAll = () => {
 
 const remember = () => {
   const spot = live?.id ?? `@${zoom.toFixed(4)},${Math.round(scrollX)},${Math.round(scrollY)}`;
-  relay.send({ artifax: "at", spot });
+  relay.send({ artifax: "at", view: `#${spot}` });
 };
 
 const controls = document.createElement("nav");

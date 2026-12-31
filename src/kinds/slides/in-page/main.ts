@@ -26,7 +26,7 @@ const show = (index: number) => {
   current = Math.max(0, Math.min(index, slides.length - 1));
   for (const [at, slide] of slides.entries()) slide.toggleAttribute("data-artifax-current", at === current);
   const slide = slides[current];
-  if (slide !== undefined) send({ artifax: "at", spot: slide.id });
+  if (slide !== undefined) send({ artifax: "at", view: `#${slide.id}` });
 };
 
 const nearest = () => {

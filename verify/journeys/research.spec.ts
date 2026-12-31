@@ -331,7 +331,7 @@ test("nothing is shared before a person has seen what people get", async ({ page
   expect(new Set(appErrors.splice(0))).toEqual(new Set([expect.stringContaining("500")]));
 });
 
-test("people comment on a research page, but can't copy research", async ({ page, agent, appErrors, proof }) => {
+test("people comment on a research page, but aren't offered a copy they can't have", async ({ page, agent, proof }) => {
   const id = await load(page, agent, "Roofers to discuss");
   await addSite(agent, id);
   await page.goto(`/a/${id}`);
@@ -343,11 +343,141 @@ test("people comment on a research page, but can't copy research", async ({ page
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByRole("button", { name: "Comments 1" })).toBeVisible();
   await page.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Make a copy" }).click();
-  await expect(page.getByRole("alert")).toContainText("Research can't be copied yet, because");
+  await expect(page.getByRole("menuitem", { name: "Share outside the team" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Make a copy" })).toHaveCount(0);
   await proof("no-copy");
-  expect(appErrors.splice(0)).toEqual([expect.stringContaining("400")]);
 });
+
+test("someone renames research that has no page", async ({ page, agent, proof }) => {
+  const id = await load(page, agent, "Untitled roofers");
+  await page.goto(`/a/${id}`);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const title = page.getByLabel("Title");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Untitled roofers");
+  await proof("renaming");
+  await title.fill("Roofers by town");
+  await title.press("Enter");
+  await expect(page.getByRole("heading", { name: "Roofers by town" })).toBeVisible();
+  await expect(title).toBeHidden();
+  expect(await agent.call("read_artifact", { id })).toMatchObject({ title: "Roofers by town" });
+});
+
+test("a row opens, closes and gives its place back from the keyboard", async ({ page, agent }) => {
+  const id = await load(page, agent, "Roofers by keyboard");
+  await page.goto(`/a/${id}`);
+  const button = (number: number) => data(page).getByRole("button", { name: `Row ${number}`, exact: true });
+  const panel = (number: number) => page.getByRole("complementary", { name: `Row ${number}`, exact: true });
+  await button(2).press("Enter");
+  await expect(panel(2)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel(2).getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel(2)).toBeHidden();
+  await expect(button(2)).toBeFocused();
+  await button(3).click();
+  await expect(panel(3)).toBeFocused();
+  await button(4).click();
+  await expect(panel(4)).toBeFocused();
+  await page.getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(panel(4)).toBeVisible();
+  await panel(4).getByRole("button", { name: "Close" }).click();
+  await expect(button(4)).toBeFocused();
+});
+
+test("rows that can't load say so, and nothing is skipped once someone is back online", async ({
+  page,
+  agent,
+  appErrors,
+  proof,
+}) => {
+  test.setTimeout(60_000);
+  const id = await load(page, agent, "Roofers on a train");
+  await page.goto(`/a/${id}`);
+  await expect(data(page)).toContainText("1 to 50 of 120");
+  const row = page.getByRole("complementary", { name: "Row 3", exact: true });
+  const next = data(page).getByRole("button", { name: "Next" });
+  await page.context().setOffline(true);
+  await data(page).getByRole("button", { name: "Row 3", exact: true }).click();
+  await expect(row.getByRole("alert")).toContainText("This row didn't load", { timeout: 3_000 });
+  await proof("row-offline");
+  await page.context().setOffline(false);
+  await expect(row).toContainText("weeks");
+  await row.getByRole("button", { name: "Close" }).click();
+
+  await page.context().setOffline(true);
+  await next.click();
+  const alert = data(page).getByRole("alert");
+  await expect(alert).toHaveText("Those rows didn't load. Trying again.", { timeout: 3_000 });
+  await expect(data(page)).toContainText("1 to 50 of 120");
+  await expect(next).toBeDisabled();
+  await proof("next-offline");
+  await page.context().setOffline(false);
+  await expect(data(page)).toContainText("51 to 100 of 120");
+  await expect(alert).toBeHidden();
+
+  await page.context().setOffline(true);
+  await expect(alert).toHaveText("These rows may be out of date. Trying again.", { timeout: 10_000 });
+  await expect(data(page)).toContainText("51 to 100 of 120");
+  await page.context().setOffline(false);
+  await expect(alert).toBeHidden({ timeout: 10_000 });
+  await next.click();
+  await expect(data(page)).toContainText("101 to 120 of 120");
+  expect(appErrors.splice(0).length).toBeGreaterThan(0);
+});
+
+test("files someone is looking through refresh where they are", async ({ page, agent, proof }) => {
+  const id = await load(page, agent, "Roofers to browse");
+  const add = (...paths: ReadonlyArray<string>) =>
+    agent.call("add_research_files", { id, files: paths.map((path) => ({ path, text: "x" })) });
+  await add(...Array.from({ length: 130 }, (_, at) => `many/n${String(at).padStart(3, "0")}.txt`));
+  await page.goto(`/a/${id}`);
+  await data(page).getByRole("button", { name: "Files 135" }).click();
+  await data(page).getByRole("button", { name: "photos/" }).click();
+  const search = data(page).getByRole("searchbox");
+  await search.fill("sl");
+  const entries = data(page).getByRole("listitem");
+  await expect(entries).toHaveCount(1);
+  await add("photos/slope.txt");
+  await expect(entries).toHaveCount(2, { timeout: 10_000 });
+  await expect(data(page).getByRole("button", { name: "Files 136" })).toBeVisible();
+  await expect(search).toHaveValue("sl");
+  await expect(data(page).getByRole("navigation", { name: "Folder" })).toContainText("photos");
+  await proof("still-there");
+
+  await data(page).getByRole("navigation", { name: "Folder" }).getByRole("button", { name: "Files" }).click();
+  await data(page).getByRole("button", { name: "many/" }).click();
+  await data(page).getByRole("button", { name: "Show more" }).click();
+  await expect(entries).toHaveCount(130);
+  await agent.call("delete_research_files", { id, paths: ["many/n000.txt"] });
+  await expect(entries).toHaveCount(129, { timeout: 10_000 });
+});
+
+for (const [width, height] of [
+  [768, 1024],
+  [660, 800],
+] as const) {
+  test(`an open row leaves room for the table on a screen ${width} wide`, async ({ page, agent, proof }) => {
+    await page.setViewportSize({ width, height });
+    const id = await load(page, agent, `Roofers at ${width}`);
+    await page.goto(`/a/${id}`);
+    await data(page).getByRole("button", { name: "Row 1", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Row 1", exact: true });
+    await expect(panel).toContainText("The end.");
+    await proof("row-open");
+    const boxOf = async (part: string) => (await data(page).locator(part).boundingBox())!;
+    const [rows, footer, row] = [await boxOf(".rows"), await boxOf("footer"), await boxOf(".whole-row")];
+    expect(rows.width).toBeGreaterThan(400);
+    expect(rows.height).toBeGreaterThan(200);
+    expect(row.y).toBeGreaterThanOrEqual(footer.y + footer.height);
+    expect(row.y + row.height).toBeLessThanOrEqual(height);
+    await expect(data(page).getByRole("button", { name: "Next" })).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test("an agent's picture of a page waits for its data", async ({ page, agent }) => {
   test.setTimeout(60_000);

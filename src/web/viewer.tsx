@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
-import { EditPanel } from "./edit-panel.tsx";
+import { EditPanel, RenamePanel } from "./edit-panel.tsx";
 import {
   copyArtifact,
   getArtifact,
@@ -14,6 +14,7 @@ import {
   setPinned,
   setPublic,
 } from "./api.ts";
+import { CHECK_EVERY_MS } from "./loading.ts";
 import { personName } from "./person.ts";
 import { Pins } from "./pins.tsx";
 import { ResearchView } from "./research-view.tsx";
@@ -29,7 +30,6 @@ import { usePresenting } from "./use-presenting.ts";
 import { useWriting } from "./use-writing.ts";
 import { ShareResearch } from "./what-people-get.tsx";
 
-const CHECK_EVERY_MS = 4_000;
 const NOT_YET_SAVED = { saving: "Saving…", failed: "Not saved yet. Trying again." };
 
 export function Viewer({ id }: { readonly id: string }) {
@@ -44,6 +44,7 @@ export function Viewer({ id }: { readonly id: string }) {
   const [shown, setShown] = useState<OpenArtifact>();
   const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
   const [isSharing, setSharing] = useState(false);
+  const [isRenaming, setRenaming] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [inUse, setInUse] = useState(false);
   const [wantsData, setWantsData] = useState(false);
@@ -91,14 +92,12 @@ export function Viewer({ id }: { readonly id: string }) {
   const isBusy = (inUse && !keepsItsPlace) || show.presenting || isMidway;
 
   const open = (artifact: OpenArtifact) => {
-    const isStillSaved = artifact.files.some(({ path }) => path === page.path);
+    const { path } = page;
+    const isStillThere = path === "index.html" || artifact.files.some((file) => file.path === path);
     setShown(artifact);
     setLoaded({
       save: artifact.save,
-      address:
-        page.path !== undefined && isStillSaved
-          ? addressOf(artifact, page.path)
-          : artifact.contentUrl + page.spot.current,
+      address: path !== undefined && isStillThere ? addressOf(artifact, path, page.view.current) : artifact.contentUrl,
     });
   };
   const isNewer = latest.data !== undefined && latest.data.save > (shown?.save ?? 0);
@@ -144,6 +143,7 @@ export function Viewer({ id }: { readonly id: string }) {
     writing.close();
     comments.close();
     setSharing(false);
+    setRenaming(false);
   };
 
   const present = () => {
@@ -160,6 +160,11 @@ export function Viewer({ id }: { readonly id: string }) {
     setInUse(false);
     setWantsData(!wantsData);
   };
+  const openRenaming = () => {
+    closePanels();
+    setRenaming(true);
+  };
+  const rename = async (wanted: string) => showSaved(await renameArtifact(id, wanted));
   const toggleSharing = () => setSharingOnly(!isSharing);
 
   const title = latest.data?.title;
@@ -191,7 +196,6 @@ export function Viewer({ id }: { readonly id: string }) {
             ))
           )}
         </output>
-        {failed !== undefined && <p role="alert">{failed}</p>}
         {isDeck && !gone && (
           <Button look="quiet" disabled={page.path === undefined} onClick={present}>
             Present
@@ -238,7 +242,8 @@ export function Viewer({ id }: { readonly id: string }) {
               items={[
                 { label: isPinned ? "Unpin for the team" : "Pin for the team", onChoose: () => void togglePinned() },
                 { label: "Share outside the team", onChoose: () => setSharingOnly(true) },
-                { label: "Make a copy", onChoose: () => void makeCopy() },
+                ...(isOnData ? [{ label: "Rename", onChoose: openRenaming }] : []),
+                ...(isResearch ? [] : [{ label: "Make a copy", onChoose: () => void makeCopy() }]),
                 ...(isDeck || doc.isDoc
                   ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }]
                   : []),
@@ -247,6 +252,11 @@ export function Viewer({ id }: { readonly id: string }) {
           </>
         )}
       </header>
+      {failed !== undefined && (
+        <p className="failed" role="alert">
+          {failed}
+        </p>
+      )}
       {gone ? (
         <div className="notice">
           <p>This page was deleted, or the link is wrong.</p>
@@ -293,13 +303,8 @@ export function Viewer({ id }: { readonly id: string }) {
             ) : (
               <SharePanel link={publicLink} needsAPage={false} onChange={share} />
             ))}
-          {writing.isOpen && (
-            <EditPanel
-              title={shown.title}
-              writing={writing}
-              onRename={async (wanted) => showSaved(await renameArtifact(id, wanted))}
-            />
-          )}
+          {writing.isOpen && <EditPanel title={shown.title} writing={writing} onRename={rename} />}
+          {isRenaming && <RenamePanel title={shown.title} onRename={rename} onClose={() => setRenaming(false)} />}
         </div>
       ) : (
         latest.isError && (

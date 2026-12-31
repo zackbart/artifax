@@ -127,6 +127,26 @@ test("empty, huge or misplaced comments are refused and nothing is stored", asyn
   expect(await threadsOf(id)).toEqual([]);
 });
 
+test("a comment keeps the view it was made on, and only ever something that starts with ? or #", async () => {
+  const { id } = await create();
+  const start = (view?: string) =>
+    call("POST", `/artifacts/${id}/threads`, { anchor: { ...PRICE, ...(view !== undefined && { view }) }, text: "Hi" });
+  const kept = ["?id=3", "#/stations", "?id=3#photos", "", undefined];
+  for (const view of kept) expect((await start(view)).status).toBe(200);
+  for (const view of ["javascript:alert(1)", "/elsewhere", "id=3", " ?id=3", `?${"x".repeat(2_000)}`]) {
+    expect((await start(view)).status).toBe(400);
+  }
+  expect((await threadsOf(id)).map(({ anchor }) => anchor.view)).toEqual(kept);
+  const { threads } = await as("agent:joe").call<{ threads: Array<{ about: object }> }>("list_comments", { id });
+  expect(threads.map(({ about }) => ("view" in about ? about.view : undefined))).toEqual([
+    "?id=3",
+    "#/stations",
+    "?id=3#photos",
+    undefined,
+    undefined,
+  ]);
+});
+
 test("the pin script reaches every page a person opens, and never the file an agent reads", async () => {
   const { id } = await create();
   const { contentUrl } = await (await call("GET", `/artifacts/${id}`)).json<{ contentUrl: string }>();

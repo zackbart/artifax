@@ -133,3 +133,18 @@ test("a client opens a shared board on a phone", async ({ page, agent, browser, 
   await proof("the team's view");
   await outside.close();
 });
+
+test("a comment on the board itself keeps its pin when the board comes back where it was", async ({ page, agent }) => {
+  const board = await agent.create("Home pages", homePages);
+  const content = pageContent(page);
+  const logo = content.getByRole("img", { name: "Logo" });
+  await page.goto(`/a/${board.id}`);
+  await openComments(page);
+  await commentOn(page, () => logo.click(), "Which one is newer?");
+  await expect(pin(page, 1)).toBeVisible();
+  await content.getByRole("button", { name: "Zoom out" }).click();
+  await agent.save(board, { "copper.html": "<!doctype html><h1>Another one</h1>" });
+  await expect(page.locator("iframe")).toHaveAttribute("src", /#@/, { timeout: 10_000 });
+  await expect(logo).toBeVisible();
+  await expect(pin(page, 1)).toBeVisible();
+});
