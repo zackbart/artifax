@@ -347,6 +347,7 @@ To search long text, make an FTS5 table: CREATE VIRTUAL TABLE passages USING fts
   }),
   success: Schema.Struct({ rowsChanged: Schema.Int }),
   failure: Schema.Union([ArtifactNotFound, ResearchRefused]),
+  dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false);
@@ -374,6 +375,7 @@ Write short text files right here in files. They all land together, or none do. 
     link: Schema.String.annotate({ description: "Where to send more files, each at its own path" }),
   }),
   failure: Schema.Union([ArtifactNotFound, ResearchRefused]),
+  dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false);
@@ -428,6 +430,7 @@ const DeleteResearchFiles = Tool.make("delete_research_files", {
     problems: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   failure: Schema.Union([ArtifactNotFound, ResearchRefused]),
+  dependencies: [Viewer],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, false);
@@ -738,15 +741,17 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
         ),
         query_research: ({ id, sql, params = [] }) =>
           research.query(id, { sql, params }).pipe(Effect.catchTag("StorageFailure", Effect.die)),
-        change_research: ({ id, statements }) =>
-          research.change(id, statements).pipe(
-            Effect.map((rowsChanged) => ({ rowsChanged })),
-            Effect.catchTags({
-              FileNotFound: ({ message }) => new ResearchRefused({ message: `Nothing was changed. ${message}.` }),
-              StorageFailure: (failure) =>
-                Effect.logError(failure).pipe(Effect.andThen(new ResearchRefused({ message: NOT_SURE }))),
-            }),
-          ),
+        change_research: Effect.fnUntraced(
+          function* ({ id, statements }) {
+            const { author } = yield* Viewer;
+            return { rowsChanged: yield* research.change(id, statements, author) };
+          },
+          Effect.catchTags({
+            FileNotFound: ({ message }) => new ResearchRefused({ message: `Nothing was changed. ${message}.` }),
+            StorageFailure: (failure) =>
+              Effect.logError(failure).pipe(Effect.andThen(new ResearchRefused({ message: NOT_SURE }))),
+          }),
+        ),
         add_research_files: Effect.fnUntraced(
           function* ({ id, files = [] }) {
             yield* research.check(id);
@@ -758,12 +763,14 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
                 message: `Nothing was stored. ${twice} is in files twice. Send each path once.`,
               });
             }
-            const added = yield* stored.add(
+            const { author } = yield* Viewer;
+            const added = yield* research.add(
               id,
               files.map(({ path, text, type }) => {
                 const body = new TextEncoder().encode(text);
                 return { path, type: keptType(path, type), size: body.length, body };
               }),
+              author,
             );
             return { added, link: yield* content.researchUploadLink(id) };
           },
@@ -800,8 +807,13 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           },
           Effect.catchTag("StorageFailure", Effect.die),
         ),
-        delete_research_files: ({ id, paths }) =>
-          research.remove(id, paths).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+        delete_research_files: Effect.fnUntraced(
+          function* ({ id, paths }) {
+            const { author } = yield* Viewer;
+            return yield* research.remove(id, paths, author);
+          },
+          Effect.catchTag("StorageFailure", Effect.die),
+        ),
         create_upload_link: () => content.uploadLink().pipe(Effect.map((link) => ({ link }))),
       });
     }),

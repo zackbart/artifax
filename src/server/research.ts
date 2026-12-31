@@ -7,9 +7,16 @@ import { textIn, textsIn } from "../artifacts/text.ts";
 import { type Allowed, allowedIn, isQueryName, mayOpen, PUBLIC_PATH } from "../kinds/research/public.ts";
 import type { ResearchDatabase } from "../research/database.ts";
 import type { Outcome } from "../research/refusal.ts";
-import { type Contents, type Page, ResearchRefused, type Rows, type Sharing } from "../research/model.ts";
+import {
+  type Contents,
+  type Page,
+  ResearchRefused,
+  type Rows,
+  type Sharing,
+  type StoredFile,
+} from "../research/model.ts";
 import { BIGGEST_VALUE, type Command, type Value } from "../research/sql.ts";
-import { type FoundFile, ResearchFiles } from "../research/store.ts";
+import { type FoundFile, type NewFile, ResearchFiles } from "../research/store.ts";
 import type { Databases } from "../research/sweep.ts";
 
 export type Reader = "team" | "anyone";
@@ -46,11 +53,12 @@ export class Research extends Context.Service<
     ask(id: string, reader: Reader, asked: Command): Effect.Effect<Rows, Failure>;
     mayOpen(id: string, reader: Reader, path: string): Effect.Effect<boolean, Failure>;
     query(id: string, command: Command): Effect.Effect<Rows, Failure>;
-    change(id: string, changes: ReadonlyArray<Change>): Effect.Effect<number, Failure | FileNotFound>;
+    change(id: string, changes: ReadonlyArray<Change>, by: string): Effect.Effect<number, Failure | FileNotFound>;
+    add(id: string, added: ReadonlyArray<NewFile>, by?: string): Effect.Effect<ReadonlyArray<StoredFile>, Failure>;
     contents(id: string): Effect.Effect<Contents, Failure>;
     page(id: string, table: string, from: number): Effect.Effect<Page, Failure>;
     row(id: string, wanted: WantedRow): Effect.Effect<ReadonlyArray<Value> | null, Failure>;
-    remove(id: string, paths: ReadonlyArray<string>): Effect.Effect<Removed, Failure>;
+    remove(id: string, paths: ReadonlyArray<string>, by: string): Effect.Effect<Removed, Failure>;
     sharing(id: string): Effect.Effect<Sharing, Failure>;
   }
 >()("artifax/server/Research") {
@@ -140,7 +148,7 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     return read?.text ?? (yield* new ResearchRefused({ message: `Nothing was changed. ${path} isn't text.` }));
   });
 
-  const change = Effect.fn("Research.change")(function* (id: string, changes: ReadonlyArray<Change>) {
+  const change = Effect.fn("Research.change")(function* (id: string, changes: ReadonlyArray<Change>, by: string) {
     yield* check(id);
     const values = changes.flatMap(({ params = [] }) => params);
     const found = yield* files.find(
@@ -159,7 +167,16 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     const commands = yield* Effect.forEach(changes, ({ sql, params = [] }) =>
       Effect.forEach(params, take).pipe(Effect.map((values) => ({ sql, params: values }))),
     );
-    return yield* inDatabase<number>(id, (database) => database.change(commands));
+    const rowsChanged = yield* inDatabase<number>(id, (database) => database.change(commands));
+    yield* store.dataChanged(id, by);
+    return rowsChanged;
+  });
+
+  const add = Effect.fn("Research.add")(function* (id: string, added: ReadonlyArray<NewFile>, by?: string) {
+    yield* check(id);
+    const landed = yield* files.add(id, added);
+    yield* store.dataChanged(id, by);
+    return landed;
   });
 
   const contents = Effect.fn("Research.contents")(function* (id: string) {
@@ -188,9 +205,10 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
       { concurrency: 6 },
     );
 
-  const remove = Effect.fn("Research.remove")(function* (id: string, paths: ReadonlyArray<string>) {
+  const remove = Effect.fn("Research.remove")(function* (id: string, paths: ReadonlyArray<string>, by: string) {
     yield* check(id);
     const removed = yield* files.remove(id, paths);
+    if (removed.deleted > 0) yield* store.dataChanged(id, by);
     const folders = yield* foldersIn(id, removed.missing);
     const problems = folders.map(
       (path) => `${path} is a folder, so nothing in it was deleted. To delete everything in it, send ${path}/.`,
@@ -231,5 +249,5 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     };
   });
 
-  return Research.of({ check, ask, mayOpen: mayOpenFile, query, change, contents, page, row, remove, sharing });
+  return Research.of({ check, ask, mayOpen: mayOpenFile, query, change, add, contents, page, row, remove, sharing });
 });

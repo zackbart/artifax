@@ -11,7 +11,7 @@ outside can, unless you turn on a public link for that one page.
 
 ## What works today
 
-This is early, and it only runs on your own computer so far.
+This is early. It runs on your Cloudflare account, or on your own computer while you try it.
 
 - [x] Save a page with its styles, scripts, data and images
 - [x] Open it, and see changes arrive without a refresh
@@ -31,7 +31,7 @@ This is early, and it only runs on your own computer so far.
 - [x] Delete anything yourself, once artifax has checked you mean it
 - [x] List, search and start docs from a dashboard of your own
 - [x] Share a page, slides or research with someone outside the team, and stop sharing any time
-- [ ] Put it online with your team's sign-in
+- [x] Put it online with your team's sign-in
 
 ## Try it
 

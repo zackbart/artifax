@@ -854,6 +854,62 @@ test("a database that couldn't be erased the first time is erased by the clean-u
   expect(await env.RESEARCH.getByName(id).tables()).toMatchObject({ ok: false });
 });
 
+test("new rows and files count as a change, by whoever made it", async () => {
+  const id = await start();
+  const bob = agentFor({
+    url: APP,
+    fetch: (url, init) => app.agent(new Request(url, init as RequestInit<never>), "bob@example.com"),
+  });
+  const LONG_AGO = 1_000;
+  const changedBy = async (act: () => Promise<unknown>) => {
+    await env.DB.prepare("UPDATE artifacts SET updated_at = ?, updated_by = 'alice@example.com' WHERE id = ?")
+      .bind(LONG_AGO, id)
+      .run();
+    await act();
+    const { updatedAt, updatedBy, save } = await (
+      await api(id)
+    ).json<{ updatedAt: number; updatedBy: string; save: number }>();
+    expect(save).toBe(1);
+    return updatedAt === LONG_AGO ? "nobody" : updatedBy;
+  };
+  const asBob = (name: string, input: Record<string, unknown>) => () => bob.call(name, { id, ...input });
+  const link = await linkFor(id);
+
+  expect(await changedBy(asBob("change_research", { statements: [{ sql: "CREATE TABLE plants (name)" }] }))).toBe(
+    "bob@example.com",
+  );
+  expect(await changedBy(asBob("add_research_files", { files: [{ path: "a.txt", text: "a" }] }))).toBe(
+    "bob@example.com",
+  );
+  expect(await changedBy(asBob("delete_research_files", { paths: ["a.txt"] }))).toBe("bob@example.com");
+  expect(await changedBy(() => send(`${link}/b.txt`, new TextEncoder().encode("b"), { "content-length": "1" }))).toBe(
+    "alice@example.com",
+  );
+
+  expect(await changedBy(asBob("delete_research_files", { paths: ["a.txt"] }))).toBe("nobody");
+  expect(await changedBy(asBob("query_research", { sql: "SELECT * FROM plants" }))).toBe("nobody");
+  expect(
+    await changedBy(() =>
+      bob.refusal("change_research", { id, statements: [{ sql: "INSERT INTO trees VALUES (1)" }] }),
+    ),
+  ).toBe("nobody");
+});
+
+test("rows that landed are never reported as failed because the date couldn't be saved", async () => {
+  const id = await start();
+  await env.DB.prepare(
+    "CREATE TRIGGER no_dates BEFORE UPDATE OF updated_at ON artifacts BEGIN SELECT raise(ABORT, 'no'); END",
+  ).run();
+  try {
+    expect(await change(id, "CREATE TABLE plants (name)", "INSERT INTO plants VALUES ('Fern')")).toEqual({
+      rowsChanged: 1,
+    });
+  } finally {
+    await env.DB.prepare("DROP TRIGGER no_dates").run();
+  }
+  expect((await query(id, "SELECT name FROM plants")).rows).toEqual([{ name: "Fern" }]);
+});
+
 test("an answer that never came is never reported as saved or lost", async () => {
   const id = await start();
   const { alice: unlucky } = appWith({

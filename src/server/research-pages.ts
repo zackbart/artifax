@@ -183,10 +183,9 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
           if (!Number.isInteger(size)) return plain(411, "Send the file with its Content-Length");
           if (size > BIGGEST_STORED_FILE) return plain(413, `A file can be at most ${UP_TO}`);
           yield* checkPath(path);
-          yield* research.check(id);
           const type = keptType(path, request.headers.get("content-type"));
           const body = request.body ?? new Uint8Array();
-          const [added] = yield* files.add(id, [{ path, type, size, body }]);
+          const [added] = yield* research.add(id, [{ path, type, size, body }]);
           return Response.json(added, { headers: FOR_PAGES });
         }),
       ),
