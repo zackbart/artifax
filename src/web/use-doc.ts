@@ -9,6 +9,7 @@ interface DocOptions {
   readonly shown: OpenArtifact | undefined;
   readonly page: LivePage;
   readonly address: string;
+  readonly gone: boolean;
   readonly onSaved: (artifact: Artifact) => Promise<void>;
 }
 
@@ -17,7 +18,7 @@ const UNTITLED = "Untitled";
 const isNew = ({ title, files }: OpenArtifact) => title === UNTITLED && files.every(({ size }) => size === 0);
 
 export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, options: DocOptions) => {
-  const { shown, page, address, onSaved } = options;
+  const { shown, page, address, gone, onSaved } = options;
   const [state, setState] = useState<DocState>("saved");
   const ownSave = useRef(0);
   const isDoc = shown?.main === "doc.md";
@@ -70,11 +71,11 @@ export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, o
   }, [frame, isDoc, page.times, startsBlank]);
 
   useEffect(() => {
-    if (state === "saved") return undefined;
+    if (state === "saved" || gone) return undefined;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [state]);
+  }, [state, gone]);
 
   return {
     isDoc,

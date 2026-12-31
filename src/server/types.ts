@@ -30,4 +30,7 @@ export const TYPES: Record<string, string> = {
   xml: "application/xml; charset=utf-8",
 };
 
+export const cachedAs = (cacheControl: string, type: string | null) =>
+  type?.startsWith("text/html") === true ? `${cacheControl}, no-transform` : cacheControl;
+
 export const typeOf = (path: string) => TYPES[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? UNKNOWN_TYPE;

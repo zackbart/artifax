@@ -4,7 +4,7 @@ import { ResearchRefused, Value } from "../research/model.ts";
 import type { FoundFile, ResearchFiles } from "../research/store.ts";
 import { checkPath } from "../research/path.ts";
 import type { Reader, Research } from "./research.ts";
-import { typeOf, UNKNOWN_TYPE } from "./types.ts";
+import { cachedAs, typeOf, UNKNOWN_TYPE } from "./types.ts";
 
 const LONGEST_QUESTION = 3_000_000;
 const BIGGEST_STORED_FILE_MB = 90;
@@ -78,14 +78,15 @@ export const researchPages = (research: Research["Service"], files: ResearchFile
     const asText = show === "as-text" && READS_AS_TEXT.test(baseOf(type));
     const opens = show !== "as-download" && (asText || OPENS_IN_PLACE.test(baseOf(type)));
     const name = encodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
+    const served = servedType(type, asText);
     const headers = new Headers({
       ...FOR_PAGES,
       "accept-ranges": "bytes",
-      "cache-control": "private, no-cache",
+      "cache-control": cachedAs("private, no-cache", served),
       "content-disposition": `${opens ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "content-length": String(size),
       "content-security-policy": policyFor(type),
-      "content-type": servedType(type, asText),
+      "content-type": served,
       "etag": version,
       "referrer-policy": "no-referrer",
       "x-robots-tag": "noindex",

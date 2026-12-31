@@ -32,7 +32,9 @@ none of those can decide it.
 | A save that landed is never reported as failed                        | `NOT_CHECKED` in `src/server/agent.ts`, `test/failing-storage.test.ts`          |
 | Saves land whole, and no file is lost or leaked                       | `test/store.model.test.ts`, random sequences and races                          |
 | The app origin never serves a page's HTML                             | `NEVER_A_PAGE` headers on every API response, `test/app.test.ts`                |
-| People sign in to write, comment, pin and share, never to use tools   | only `ConnectaApi` in `src/server/worker.ts` serves agents, `test/app.test.ts`  |
+| Only `ConnectaApi` serves tools, however someone signed in            | `src/server/worker.ts`, `test/app.test.ts`                                      |
+| People and agents delete the same way, and nobody else can            | `src/server/removal.ts`, `test/app.test.ts`, `verify/journeys/deleting.spec.ts` |
+| Cloudflare never adds scripts to HTML artifax serves                  | `cachedAs` in `src/server/types.ts`, `test/app.test.ts`                         |
 | Outsiders open only what has a public link, and off means off at once | `findPublic` runs on every visit, `test/public-links.test.ts`                   |
 | Agents can't make anything public                                     | no tool takes it, `test/public-links.test.ts`                                   |
 | Fixing words by hand changes those letters and nothing else           | `src/server/words.ts`, `test/hand-edits.test.ts`                                |
@@ -94,7 +96,7 @@ none of those can decide it.
 ## Judgment calls
 
 - artifax looks plain on purpose: the system font, white, soft grays and one dark button. It belongs to artifax's own screens. Never add styles, scripts or a logo to someone's page.
-- Anyone on the team can change any page. It still shows who created it.
+- Anyone on the team can change or delete any artifact. Deleting asks first. It still shows who created it.
 - Pins and outlines are drawn over the page by artifax, never inside it. `src/bridge` only reports where things are.
 - Agents look at comments only when a person asks. Nothing in a tool result should nudge them to.
 - Slides are pages, not a second product: comments, links and saving work the same. Anything only slides need lives in

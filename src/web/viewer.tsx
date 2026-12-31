@@ -3,9 +3,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { CommentPanel } from "./comment-panel.tsx";
+import { DeleteQuestion } from "./delete-question.tsx";
 import { EditPanel, RenamePanel } from "./edit-panel.tsx";
 import {
   copyArtifact,
+  deleteArtifact,
   getArtifact,
   isGone,
   type OpenArtifact,
@@ -45,6 +47,8 @@ export function Viewer({ id }: { readonly id: string }) {
   const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
   const [isSharing, setSharing] = useState(false);
   const [isRenaming, setRenaming] = useState(false);
+  const [isAsking, setAsking] = useState(false);
+  const [isDeleted, setDeleted] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [inUse, setInUse] = useState(false);
   const [wantsData, setWantsData] = useState(false);
@@ -78,7 +82,14 @@ export function Viewer({ id }: { readonly id: string }) {
     onSaved: showSaved,
     onOutOfDate: () => setInUse(false),
   });
-  const doc = useDoc(id, frame, { shown, page, address: latest.data?.contentUrl ?? "", onSaved: showSaved });
+  const gone = isGone(latest.error);
+  const doc = useDoc(id, frame, {
+    shown,
+    page,
+    address: latest.data?.contentUrl ?? "",
+    gone: gone || isDeleted,
+    onSaved: showSaved,
+  });
   const isDeck = shown?.main === "deck.json";
   const keepsItsPlace = isDeck || shown?.main === "board.json";
   const isResearch = shown?.main === "research.json";
@@ -128,6 +139,14 @@ export function Viewer({ id }: { readonly id: string }) {
     }
   };
 
+  const remove = async () => {
+    await deleteArtifact(id);
+    setDeleted(true);
+  };
+  useEffect(() => {
+    if (isDeleted) window.location.replace("/");
+  }, [isDeleted]);
+
   const isPinned = latest.data != null && latest.data.pinnedAt !== null;
   const togglePinned = async () => {
     setFailed(undefined);
@@ -172,7 +191,6 @@ export function Viewer({ id }: { readonly id: string }) {
     if (title !== undefined) document.title = title;
   }, [title]);
 
-  const gone = isGone(latest.error);
   const newer =
     !gone && !doc.isDoc && shown !== undefined && latest.data !== undefined && latest.data.save > shown.save;
 
@@ -247,11 +265,20 @@ export function Viewer({ id }: { readonly id: string }) {
                 ...(isDeck || doc.isDoc
                   ? [{ label: "Save as PDF", onChoose: show.print, disabled: page.path === undefined }]
                   : []),
+                { label: "Delete", onChoose: () => setAsking(true) },
               ]}
             />
           </>
         )}
       </header>
+      {latest.data !== undefined && (
+        <DeleteQuestion
+          artifact={latest.data}
+          isOpen={isAsking && !gone}
+          onDelete={remove}
+          onCancel={() => setAsking(false)}
+        />
+      )}
       {failed !== undefined && (
         <p className="failed" role="alert">
           {failed}

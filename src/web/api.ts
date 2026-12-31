@@ -58,6 +58,14 @@ export const getArtifact = (id: string, signal: AbortSignal) => call<OpenArtifac
 
 export const copyArtifact = (id: string) => send<Artifact>("POST", `${artifactPath(id)}/copy`, {});
 
+export const deleteArtifact = async (id: string) => {
+  try {
+    await call(artifactPath(id), { method: "DELETE" });
+  } catch (error) {
+    if (!isGone(error)) throw error;
+  }
+};
+
 export const renameArtifact = (id: string, title: string) =>
   send<Artifact>("PUT", `${artifactPath(id)}/title`, { title });
 

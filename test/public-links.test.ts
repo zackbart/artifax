@@ -57,7 +57,7 @@ test("a public link opens the page and its files, and only those", async () => {
   expect(html).not.toMatch(/bridge|alice/);
   expect(page.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
   expect(page.headers.get("x-robots-tag")).toBe("noindex");
-  expect(page.headers.get("cache-control")).toBe("private, no-cache");
+  expect(page.headers.get("cache-control")).toBe("private, no-cache, no-transform");
   expect(await (await visit(new URL("css/site.css", link).href)).text()).toBe("h1{}");
 
   const bare = await visit(link.slice(0, -1));
@@ -67,6 +67,17 @@ test("a public link opens the page and its files, and only those", async () => {
   for (const method of ["PUT", "POST", "DELETE"]) {
     expect((await visit(link, { method })).status).toBe(405);
   }
+});
+
+test("a public link stops when a person deletes what it shows, and can't delete it itself", async () => {
+  const { id } = await plan();
+  const link = (await setPublic(id, true))!;
+  const remove = (address: string, headers = {}) => visit(address, { method: "DELETE", headers });
+  expect((await remove(link)).status).toBe(405);
+  expect((await remove(`${CONTENT}/api/artifacts/${id}`)).status).toBe(403);
+  expect((await visit(link)).status).toBe(200);
+  expect((await remove(`${APP}/api/artifacts/${id}`, { "x-test-user": "alice" })).status).toBe(200);
+  expect((await visit(link)).status).toBe(404);
 });
 
 test("a slide taken out of a deck can't be opened by guessing its file", async () => {
