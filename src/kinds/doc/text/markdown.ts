@@ -1,7 +1,7 @@
 import type { Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
-import { toMarkdown } from "mdast-util-to-markdown";
+import { defaultHandlers, type Handle, toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 
 export const parse = (text: string): Root =>
@@ -10,6 +10,15 @@ export const parse = (text: string): Root =>
     mdastExtensions: [gfmFromMarkdown()],
   });
 
+const UNDERSCORE_NEAR_START = /^([^_\\])_/u;
+const UNDERSCORE_NEAR_END = /([^\\])_([^_])$/u;
+
+const textBesideStrike: Handle = (node, parent, state, info) => {
+  const written = defaultHandlers.text(node, parent, state, info);
+  const opened = info.before === "~" ? written.replace(UNDERSCORE_NEAR_START, "$1\\_") : written;
+  return info.after === "~" ? opened.replace(UNDERSCORE_NEAR_END, "$1\\_$2") : opened;
+};
+
 const print = (children: ReadonlyArray<RootContent>) =>
   toMarkdown(
     { type: "root", children: [...children] },
@@ -17,6 +26,7 @@ const print = (children: ReadonlyArray<RootContent>) =>
       bullet: "-",
       rule: "-",
       listItemIndent: "one",
+      handlers: { text: textBesideStrike },
       extensions: [gfmToMarkdown({ tablePipeAlign: false })],
     },
   ).replace(/[ \t\r\n]+$/, "");

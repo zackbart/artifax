@@ -176,6 +176,25 @@ const docs = fc
   .map((content) => docOf(content.map((json) => SCHEMA.nodeFromJSON(json))))
   .filter((doc) => !looksLikeAnEmptyTask(doc));
 
+test("an underscore beside struck words stays an underscore", () => {
+  const words = (value: string, ...names: ReadonlyArray<string>) => ({
+    type: "text",
+    text: value,
+    marks: names.map((type) => (type === "link" ? { type, attrs: { href: "https://example.com" } } : { type })),
+  });
+  const struck = words("word", "strike", "link");
+  const slanted = words("word", "bold", "italic", "link");
+  for (const beside of ["😀_é>", "é_é>", "x_é>"]) {
+    for (const content of [
+      [struck, words(beside), slanted],
+      [slanted, words([...beside].toReversed().join("")), struck],
+    ]) {
+      const doc = docOf([SCHEMA.nodeFromJSON({ type: "paragraph", content })]);
+      expect(saysTheSame(writeDoc(doc).text, contentOf(doc))).toBe(true);
+    }
+  }
+});
+
 test("whatever someone writes reads back the same", SLOW, async () => {
   await fc.assert(
     fc.property(docs, (doc) => {
