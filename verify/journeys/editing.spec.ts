@@ -49,7 +49,7 @@ test("someone fixes words by hand, and only those words change", async ({ page, 
   await words(page).fill("Pie & mash < for");
   await panel(page).getByRole("button", { name: "Save" }).click();
   await expect(content.getByText("Pie & mash < for everyone")).toBeVisible();
-  expect(await file()).toContain("<p>Pie &amp; mash &lt; for <em>everyone</em></p>");
+  await expect.poll(file).toContain("<p>Pie &amp; mash &lt; for <em>everyone</em></p>");
 
   await content.getByRole("button", { name: "Book now" }).click();
   await expect(words(page)).toHaveValue("Book now");

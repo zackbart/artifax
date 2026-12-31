@@ -90,3 +90,32 @@ test("a sealed page reads its own research, and only that", async ({ page, agent
   await tab.close();
   appErrors.length = 0;
 });
+
+const saving = `<!doctype html><meta charset="utf-8"><h1>Plants</h1><a download="water.txt">Stored file</a><button>Plants as CSV</button>
+<script type="module">
+document.querySelector("a").href = research.file("notes/water.txt") + "?download";
+document.querySelector("button").onclick = async () => {
+  const { rows } = await research.query("SELECT name FROM plants");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(rows.map(({ name }) => name)));
+  link.download = "plants.csv";
+  link.click();
+};
+</script>`;
+
+test("a page's buttons can save its stored files and files it makes", async ({ page, agent }) => {
+  const { id } = await agent.create("Plants", { "research.json": "{}", "index.html": saving });
+  await agent.call("change_research", {
+    id,
+    statements: [{ sql: "CREATE TABLE plants (name TEXT)" }, { sql: "INSERT INTO plants VALUES ('Fern')" }],
+  });
+  await agent.call("add_research_files", { id, files: [{ path: "notes/water.txt", text: "Water it" }] });
+  await page.goto(`/a/${id}`);
+  const saved = async (role: "link" | "button") => {
+    const [download] = await Promise.all([page.waitForEvent("download"), pageContent(page).getByRole(role).click()]);
+    const [name, stream] = [download.suggestedFilename(), await download.createReadStream()];
+    return [name, (await stream.toArray()).join("")];
+  };
+  expect(await saved("link")).toEqual(["water.txt", "Water it"]);
+  expect(await saved("button")).toEqual(["plants.csv", "Fern"]);
+});
