@@ -21,6 +21,16 @@ export const FilePath = Schema.String.check(
   ),
 );
 
+export const ID_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
+export const ID_LENGTH = 16;
+export const ArtifactId = Schema.String.check(
+  Schema.makeFilter(
+    (id: string) =>
+      (id.length === ID_LENGTH && [...id].every((letter) => ID_LETTERS.includes(letter))) ||
+      `An id is ${ID_LENGTH} characters, each one of ${ID_LETTERS}`,
+  ),
+);
+
 export const LONGEST_TITLE = 200;
 export const Title = Schema.Trim.check(
   Schema.makeFilter(

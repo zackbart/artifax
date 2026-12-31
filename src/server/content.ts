@@ -8,7 +8,7 @@ import { FRAME_SANDBOX } from "../frame.ts";
 import { KINDS } from "../kinds/index.ts";
 import { BIGGEST_FILE } from "../limits.ts";
 import { OUTSIDE } from "../outside.ts";
-import { ResearchFiles } from "../research/store.ts";
+import { type FoundFile, ResearchFiles } from "../research/store.ts";
 import { openFile } from "./open-file.ts";
 import { type Reader, Research } from "./research.ts";
 import { researchPages } from "./research-pages.ts";
@@ -75,7 +75,7 @@ export class Content extends Context.Service<
     publicLink(artifact: Pick<Artifact, "publicKey">): string | null;
     uploadLink(): Effect.Effect<string>;
     researchUploadLink(artifactId: string): Effect.Effect<string>;
-    downloadLink(artifactId: string, path: string): Effect.Effect<string>;
+    downloadLink(artifactId: string, file: FoundFile): Effect.Effect<string>;
     respond(request: Request): Effect.Effect<Response>;
   }
 >()("artifax/server/Content") {
@@ -111,8 +111,8 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
 
   const researchUploadLink = (artifactId: string) => grant(ADDS_TO + artifactId, UPLOAD_LINK_LIFETIME_MS);
 
-  const downloadLink = (artifactId: string, path: string) =>
-    grant(DOWNLOADS_FROM + artifactId, UPLOAD_LINK_LIFETIME_MS).pipe(
+  const downloadLink = (artifactId: string, { path, key: version }: FoundFile) =>
+    grant(`${DOWNLOADS_FROM}${artifactId}.${version}`, UPLOAD_LINK_LIFETIME_MS).pipe(
       Effect.map((address) => `${address}/${path.split("/").map(encodeURIComponent).join("/")}`),
     );
 
@@ -161,9 +161,9 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     if (allows.startsWith(ADDS_TO) || allows.startsWith(DOWNLOADS_FROM)) {
       const path = decoded(segments);
       if (path === undefined) return plain(400, "The address is malformed");
-      return allows.startsWith(ADDS_TO)
-        ? yield* research.receive(request, allows.slice(ADDS_TO.length), path)
-        : yield* research.download(request, allows.slice(DOWNLOADS_FROM.length), path);
+      if (allows.startsWith(ADDS_TO)) return yield* research.receive(request, allows.slice(ADDS_TO.length), path);
+      const [from = "", version = ""] = allows.slice(DOWNLOADS_FROM.length).split(".");
+      return yield* research.download(request, from, path, version);
     }
     return yield* respondWith(request, allows, segments, "team");
   });

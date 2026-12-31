@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { FilePath } from "../artifacts/model.ts";
+import { LONGEST_VIEW } from "../limits.ts";
 
 const upTo = (length: number) => Schema.String.check(Schema.isMaxLength(length));
 
@@ -9,6 +10,7 @@ export type Around = typeof Around.Type;
 export const Anchor = Schema.Struct({
   kind: Schema.Literals(["part", "words"]),
   page: FilePath,
+  view: Schema.optionalKey(upTo(LONGEST_VIEW).check(Schema.isPattern(/^($|[?#])/))),
   selector: upTo(4_000),
   tag: upTo(100),
   text: upTo(1_000),

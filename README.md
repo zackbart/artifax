@@ -139,7 +139,11 @@ Bind artifax's `HqApi` to it and send ordinary requests to `https://artifax.inte
 | ------------------------------------ | ------------------------------------------------------------------ |
 | `GET /hq/artifacts?ids=a,b,c`        | `{ artifacts }`, up to 100, leaving out any that no longer exist   |
 | `GET /hq/artifacts?q=words&limit=20` | `{ artifacts }`, best match first. Without `q`, the latest changes |
-| `POST /hq/docs` with `{ title }`     | `{ artifact }`, a new empty doc that belongs to whoever asked      |
+| `POST /hq/docs` with `{ title, id }` | `{ artifact }`, a new empty doc that belongs to whoever asked      |
+
+`id` is optional. Send one so that asking again after a lost answer never makes a second doc: you get the first one back as
+it is now, or a refusal if it was deleted or belongs to something that isn't a doc. It is 16 characters, each one of
+`abcdefghijkmnpqrstuvwxyz23456789`.
 
 Each artifact has an `id`, `title`, `kind`, `link`, `createdBy`, `updatedAt`, `pinned` and `public`, plus an `excerpt` when
 the words were found inside it.

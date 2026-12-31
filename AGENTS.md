@@ -42,6 +42,7 @@ none of those can decide it.
 | Connecta says who is calling, and nobody can pretend to be an agent   | `test/identity.test.ts`, with real signed tokens                                |
 | What pages may load matches what agents are warned about              | both read `src/outside.ts`                                                      |
 | A pin never moves to a different part that says the same thing        | `verify/journeys/pins.spec.ts`                                                  |
+| A comment stays with the ? and # view it was made on                  | `isInView` in `src/bridge/anchor.ts`, `verify/journeys/comments.spec.ts`        |
 | The bridge runs before a page's scripts, so none see or swap a click  | `test/comments.test.ts`, `verify/journeys/choosing.spec.ts`                     |
 | Words someone hasn't sent are never lost                              | kept in `use-comments.ts`, `verify/journeys/commenting-together.spec.ts`        |
 | A page can't write a comment or read one                              | `src/web/from-page.ts` checks every message, `verify/journeys/comments.spec.ts` |
@@ -64,14 +65,21 @@ none of those can decide it.
 | The dashboard's line lists, searches and starts docs, nothing else    | `HqApi` in `src/server/worker.ts`, `test/hq.test.ts`, `test/identity.test.ts`   |
 | `edit_artifact` changes words found exactly once, or nothing at all   | `edited` in `src/server/agent.ts`, `test/doc.test.ts`                           |
 | Nobody outside the team gets the doc editor                           | `editor` in `src/server/content.ts`, `verify/journeys/docs.spec.ts`             |
+| Something that didn't load says so and tries again, online or not     | defaults in `src/web/loading.ts`, `verify/journeys/finding.spec.ts`             |
 | Pages read only their own research, and can't change it               | `src/server/research-pages.ts`, `verify/journeys/research-boundary.spec.ts`     |
 | Every research read is undone, so a query can't write                 | `readOnly` in `src/research/database.ts`, `test/research-pages.test.ts`         |
 | Outsiders get only the queries and files `public.json` names          | `Research.ask` and `mayOpen`, `test/research-pages.test.ts`                     |
 | A person sees what outsiders will get before sharing research         | `what-people-get.tsx`, `verify/journeys/research.spec.ts`                       |
-| Research never gives or takes a rounded whole number                  | `mayBeRounded` in `src/research/sql.ts`, `test/research.test.ts`                |
+| Research never gives or takes a rounded whole number                  | `isInexact` in `src/research/sql.ts`, `test/research.test.ts`                   |
 | Only a path that ends in a slash deletes or shares a folder           | `isNamedBy`, `test/research.test.ts`, `test/research-pages.test.ts`             |
 | Research files sent together all land, or none do                     | `land` in `src/research/store.ts`, `test/research.test.ts`                      |
 | An upload that came too late still gets cleaned up                    | `keepFindable` in `src/research/store.ts`, `test/research.test.ts`              |
+| A change reads all its files as they were at one moment               | `find` in `src/research/store.ts`, `test/research.test.ts`                      |
+| Folders list before files, and paging never skips or repeats one      | `list` in `src/research/store.ts`, `test/research.test.ts`                      |
+| A row someone opens is the one they saw, or they hear it moved        | `printOf` in `src/research/database.ts`, `verify/journeys/research.spec.ts`     |
+| The parts of a long file are always of one version                    | `placeIn` in `src/server/agent.ts`, `test/research.test.ts`                     |
+| A download that resumes never joins two versions                      | `partIn` and `download` in `research-pages.ts`, `test/research.test.ts`         |
+| Asking for the same new doc twice makes one, even after a delete      | `deleted_artifacts`, `create` in `src/artifacts/store.ts`, `test/hq.test.ts`    |
 | Research is only shared once it has a page of its own                 | `HAS_A_PAGE` in `src/artifacts/store.ts`, `test/research.test.ts`               |
 | Stored files never run, and most only download                        | `src/server/research-pages.ts`, `test/research.test.ts`                         |
 | Deleted research stays deleted, late writes and uploads included      | `ERASED` in `database.ts`, `databases_to_erase`, `test/research.test.ts`        |

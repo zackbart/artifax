@@ -1,12 +1,22 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import type { Table, Value } from "../research/model.ts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { Page, Table, Value } from "../research/model.ts";
 import { getResearchPage, getResearchRow } from "./api.ts";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { Button } from "./ui/button.tsx";
+import { takeFocus } from "./ui/focus.ts";
 import { RowButton } from "./ui/row-button.tsx";
 
 const ON_A_PAGE = 50;
 const count = new Intl.NumberFormat("en");
+const startOfLastPage = (rows: number) => Math.max(0, Math.ceil(rows / ON_A_PAGE) - 1) * ON_A_PAGE;
+
+interface OpenRow {
+  readonly at: number;
+  readonly print: string;
+  readonly columns: ReadonlyArray<string>;
+  readonly button: HTMLElement;
+}
 
 interface TableProps {
   readonly id: string;
@@ -19,24 +29,47 @@ function Cell({ value }: { readonly value: typeof Value.Type }) {
 
 export function ResearchTable({ id, table: { name, rows } }: TableProps) {
   const [from, setFrom] = useState(0);
-  const [open, setOpen] = useState<number>();
+  const [open, setOpen] = useState<OpenRow>();
+  const [shown, setShown] = useState<Page & { readonly first: number }>();
+  const sheet = useRef<HTMLElement>(null);
   const page = useQuery({
     queryKey: ["research", id, "page", name, rows, from],
     queryFn: async ({ signal }) => ({ ...(await getResearchPage(id, name, from, signal)), first: from }),
-    placeholderData: keepPreviousData,
+    refetchInterval: CHECK_EVERY_MS,
   });
+  const isPastTheEnd = page.data?.rows.length === 0 && from > 0;
+  if (isPastTheEnd) setFrom(Math.min(from - ON_A_PAGE, startOfLastPage(rows)));
+  else if (page.data !== undefined && page.data !== shown) setShown(page.data);
   const go = (to: number) => {
     setOpen(undefined);
     setFrom(to);
   };
+  const close = () => {
+    setOpen(undefined);
+    open?.button.focus();
+  };
+  const closeWithEscape = useEffectEvent(({ key }: KeyboardEvent) => {
+    const { activeElement, body } = document;
+    if (key === "Escape" && (activeElement === body || sheet.current?.contains(activeElement) === true)) close();
+  });
+  const isOpenAtAll = open !== undefined;
+  useEffect(() => {
+    if (!isOpenAtAll) return undefined;
+    const listener = (event: KeyboardEvent) => closeWithEscape(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpenAtAll]);
 
-  if (page.data === undefined) {
-    return <div className="sheet">{page.isError && <p className="notice">This table didn't load.</p>}</div>;
+  const hasFailed = didNotLoad(page);
+  if (shown === undefined) {
+    return <div className="sheet">{hasFailed && <p className="notice">This table didn't load. Trying again.</p>}</div>;
   }
-  const { columns, rows: shown, hasMore, first } = page.data;
-  const isLoading = page.isPlaceholderData;
+  const { columns, rows: values, prints, hasMore, first } = shown;
+  const isLoading = first !== from;
+  const place = open === undefined ? -1 : open.at - first;
+  const isOnThisPage = place >= 0 && place < ON_A_PAGE;
   return (
-    <section className="sheet" aria-label={name} aria-busy={isLoading}>
+    <section ref={sheet} className="sheet" aria-label={name} aria-busy={isLoading}>
       <div className="rows" key={first}>
         <table>
           <thead>
@@ -50,18 +83,24 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((values, index) => {
+            {values.map((row, index) => {
               const at = first + index;
+              const print = prints[index] ?? "";
+              const isOpen = open?.at === at && open.print === print;
               return (
-                <tr key={at} data-open={open === at}>
+                <tr key={at} data-open={isOpen}>
                   <th scope="row">
-                    <RowButton label={`Row ${at + 1}`} isOpen={open === at} onClick={() => setOpen(at)}>
+                    <RowButton
+                      label={`Row ${at + 1}`}
+                      isOpen={isOpen}
+                      onClick={(button) => setOpen({ at, print, columns, button })}
+                    >
                       {count.format(at + 1)}
                     </RowButton>
                   </th>
                   {columns.map((column, position) => (
                     <td key={column}>
-                      <Cell value={values[position] ?? null} />
+                      <Cell value={row[position] ?? null} />
                     </td>
                   ))}
                 </tr>
@@ -69,12 +108,17 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
             })}
           </tbody>
         </table>
-        {shown.length === 0 && <p className="notice">No rows yet.</p>}
+        {values.length === 0 && <p className="notice">No rows yet.</p>}
       </div>
-      {(first > 0 || hasMore) && (
+      {(first > 0 || hasMore || hasFailed) && (
         <footer>
+          {hasFailed && (
+            <p role="alert">
+              {isLoading ? "Those rows didn't load. Trying again." : "These rows may be out of date. Trying again."}
+            </p>
+          )}
           <span>
-            {count.format(first + 1)} to {count.format(first + shown.length)} of {count.format(rows)}
+            {count.format(first + 1)} to {count.format(first + values.length)} of {count.format(rows)}
           </span>
           <Button look="quiet" disabled={isLoading || first === 0} onClick={() => go(Math.max(0, first - ON_A_PAGE))}>
             Previous
@@ -84,42 +128,56 @@ export function ResearchTable({ id, table: { name, rows } }: TableProps) {
           </Button>
         </footer>
       )}
-      {open !== undefined && (
-        <WholeRow id={id} table={name} at={open} columns={columns} onClose={() => setOpen(undefined)} />
+      {open !== undefined && isOnThisPage && (
+        <WholeRow
+          key={`${open.at} ${open.print}`}
+          id={id}
+          table={name}
+          {...open}
+          hasMoved={prints[place] !== open.print}
+          onClose={close}
+        />
       )}
     </section>
   );
 }
 
-interface WholeRowProps {
+interface WholeRowProps extends Omit<OpenRow, "button"> {
   readonly id: string;
   readonly table: string;
-  readonly at: number;
-  readonly columns: ReadonlyArray<string>;
+  readonly hasMoved: boolean;
   readonly onClose: () => void;
 }
 
-function WholeRow({ id, table, at, columns, onClose }: WholeRowProps) {
+function WholeRow({ id, table, at, print, columns, hasMoved, onClose }: WholeRowProps) {
+  const client = useQueryClient();
   const row = useQuery({
-    queryKey: ["research", id, "row", table, at],
-    queryFn: ({ signal }) => getResearchRow(id, table, at, signal),
+    queryKey: ["research", id, "row", table, at, print],
+    queryFn: async ({ signal }) => {
+      const values = await getResearchRow(id, { table, at, print }, signal);
+      if (values === null) void client.invalidateQueries({ queryKey: ["research", id, "page"] });
+      return values;
+    },
   });
+  const isChanged = hasMoved || row.data === null;
   return (
-    <aside className="panel whole-row" aria-label={`Row ${at + 1}`}>
+    <aside ref={takeFocus} tabIndex={-1} className="panel whole-row" aria-label={`Row ${at + 1}`}>
       <header>
         <h2>Row {count.format(at + 1)}</h2>
         <Button look="quiet" onClick={onClose}>
           Close
         </Button>
       </header>
-      {row.isError && <p role="alert">This row didn't load. It may be gone.</p>}
+      {!isChanged && didNotLoad(row) && <p role="alert">This row didn't load. Trying again.</p>}
+      {isChanged && <p role="alert">This table changed. The rows are up to date now, so choose one again.</p>}
       <dl>
-        {row.data !== undefined &&
+        {!isChanged &&
+          row.data !== undefined &&
           columns.map((column, position) => (
             <div key={column}>
               <dt>{column}</dt>
               <dd>
-                <Cell value={row.data[position] ?? null} />
+                <Cell value={row.data?.[position] ?? null} />
               </dd>
             </div>
           ))}

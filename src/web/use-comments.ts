@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread } from "../comments/model.ts";
 import { isGone, listThreads, type OpenArtifact, reply, setResolved, startThread } from "./api.ts";
+import { CHECK_EVERY_MS } from "./loading.ts";
 import { usePage } from "./use-page.ts";
 
-const CHECK_EVERY_MS = 4_000;
 const ENTRY_PATH = "index.html";
 const DRAFT = "draft";
 const WHOLE_PAGE: Anchor = {
@@ -17,8 +17,10 @@ const WHOLE_PAGE: Anchor = {
 };
 const NONE: ReadonlyArray<Thread> = [];
 
-export const addressOf = (artifact: OpenArtifact, page: string) =>
-  artifact.contentUrl + page.split("/").map(encodeURIComponent).join("/");
+const HAS_VIEWS: ReadonlyArray<OpenArtifact["main"] | undefined> = ["index.html", "research.json"];
+
+export const addressOf = (artifact: OpenArtifact, page: string, view = "") =>
+  artifact.contentUrl + page.split("/").map(encodeURIComponent).join("/") + view;
 
 export const useComments = (
   id: string,
@@ -58,10 +60,10 @@ export const useComments = (
   const keep = (key: string, text: string) => setUnsent((current) => ({ ...current, [key]: text }));
   const unsentIn = (key: string) => ({ text: unsent[key] ?? "", keep: (text: string) => keep(key, text) });
 
-  const write = (anchor: Anchor) => {
+  const write = (anchor: Anchor, view?: string) => {
     setPicking(false);
     setSelected(undefined);
-    setDraft(anchor);
+    setDraft(view !== undefined && HAS_VIEWS.includes(shown?.main) ? { ...anchor, view } : anchor);
   };
 
   const page = usePage(frame, { watched, picking, onPicked: write, onCancelled: () => setPicking(false), onLeave });
@@ -70,7 +72,8 @@ export const useComments = (
 
   useEffect(() => {
     const wanted = toReveal.current;
-    if (wanted === undefined || places?.get(wanted) === undefined) return;
+    const place = wanted === undefined ? undefined : places?.get(wanted);
+    if (wanted === undefined || place === undefined || place.elsewhere === true || place.hidden) return;
     toReveal.current = undefined;
     reveal(wanted);
   }, [places, reveal]);
@@ -90,19 +93,25 @@ export const useComments = (
     setPicking(false);
     setDraft(undefined);
     setSelected(thread.id);
-    const { page: path } = thread.anchor;
-    if (page.holds(path)) return reveal(thread.id);
+    toReveal.current = undefined;
+    const { page: path, view } = thread.anchor;
+    const place = places?.get(thread.id);
+    const isShown = place !== undefined && place.elsewhere !== true && !place.hidden;
+    const isAsItWas = view === undefined || view === page.view.current;
+    if (page.holds(path) && (isShown || isAsItWas)) return reveal(thread.id);
     if (shown === undefined || !isSaved(path)) return;
     toReveal.current = thread.id;
-    goTo(addressOf(shown, path));
+    goTo(addressOf(shown, path, view));
   };
 
   const noteFor = ({ id: thread, anchor, resolvedAt }: Thread) => {
     if (resolvedAt !== null) return hasUnsent(thread) ? "Resolved. Replying opens it again." : undefined;
     if (!isSaved(anchor.page)) return `On ${anchor.page}, which was removed`;
-    if (!page.holds(anchor.page)) return page.path === undefined ? undefined : `On ${anchor.page}`;
+    const whereItIs = `On ${anchor.page}${anchor.view ?? ""}`;
+    if (!page.holds(anchor.page)) return page.path === undefined ? undefined : whereItIs;
     if (places === undefined) return undefined;
     const place = places.get(thread);
+    if (place?.elsewhere === true) return whereItIs;
     if (place === undefined) return "This part is gone from the page";
     if (place.changed) return "This part has changed since";
     return place.hidden ? "Hidden right now" : undefined;

@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { attempt } from "../artifacts/attempt.ts";
 import { ENTRY_PATH, KIND_NAMES, RESEARCH_PATH } from "../artifacts/main-file.ts";
-import { type ArtifactNotFound, type FileNotFound, FilePath, type StorageFailure } from "../artifacts/model.ts";
+import { type ArtifactNotFound, FileNotFound, type StorageFailure } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textIn, textsIn } from "../artifacts/text.ts";
 import { type Allowed, allowedIn, isQueryName, mayOpen, PUBLIC_PATH } from "../kinds/research/public.ts";
@@ -9,7 +9,7 @@ import type { ResearchDatabase } from "../research/database.ts";
 import type { Outcome } from "../research/refusal.ts";
 import { type Contents, type Page, ResearchRefused, type Rows, type Sharing } from "../research/model.ts";
 import { BIGGEST_VALUE, type Command, type Value } from "../research/sql.ts";
-import { ResearchFiles } from "../research/store.ts";
+import { type FoundFile, ResearchFiles } from "../research/store.ts";
 import type { Databases } from "../research/sweep.ts";
 
 export type Reader = "team" | "anyone";
@@ -23,11 +23,19 @@ export interface Change {
   readonly params?: ReadonlyArray<Value | FromFile>;
 }
 
+interface WantedRow {
+  readonly table: string;
+  readonly at: number;
+  readonly print: string;
+}
+
 interface Removed {
   readonly deleted: number;
   readonly missing: ReadonlyArray<string>;
   readonly problems?: ReadonlyArray<string>;
 }
+
+type FoundFiles = ReadonlyMap<string, FoundFile>;
 
 type Failure = ArtifactNotFound | ResearchRefused | StorageFailure;
 
@@ -41,7 +49,7 @@ export class Research extends Context.Service<
     change(id: string, changes: ReadonlyArray<Change>): Effect.Effect<number, Failure | FileNotFound>;
     contents(id: string): Effect.Effect<Contents, Failure>;
     page(id: string, table: string, from: number): Effect.Effect<Page, Failure>;
-    row(id: string, table: string, at: number): Effect.Effect<ReadonlyArray<Value>, Failure>;
+    row(id: string, wanted: WantedRow): Effect.Effect<ReadonlyArray<Value> | null, Failure>;
     remove(id: string, paths: ReadonlyArray<string>): Effect.Effect<Removed, Failure>;
     sharing(id: string): Effect.Effect<Sharing, Failure>;
   }
@@ -49,12 +57,11 @@ export class Research extends Context.Service<
   static readonly layer = (databases: Databases) => Layer.effect(Research, make(databases));
 }
 
+const isFromFile = (value: Value | FromFile): value is FromFile => typeof value === "object" && value !== null;
+
 const MOST_BYTES_AT_ONCE = 25_000_000;
 const UNKNOWN_QUERY = "There is no query by that name for this page.";
 const DID_NOT_WORK = "That query didn't work.";
-
-export const checkPath = (path: string) =>
-  Schema.decodeEffect(FilePath)(path).pipe(Effect.mapError(({ message }) => new ResearchRefused({ message })));
 
 const make = Effect.fnUntraced(function* (databases: Databases) {
   const store = yield* ArtifactStore;
@@ -113,23 +120,36 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     return reader === "team" || mayOpen(allowed, path);
   });
 
-  const valueIn = Effect.fnUntraced(function* (id: string, path: string) {
-    const { size, object } = yield* files.open(id, path);
+  const valueIn = Effect.fnUntraced(function* (id: string, path: string, found: FoundFiles) {
+    const file = found.get(path) ?? (yield* new FileNotFound({ id, path }));
+    const { size } = file;
     if (size > BIGGEST_VALUE) {
-      yield* attempt(() => object.body.cancel());
       return yield* new ResearchRefused({
         message: `Nothing was changed. ${path} is ${size} bytes, and one value can be at most ${BIGGEST_VALUE}. Split it into smaller files.`,
       });
     }
+    const object = yield* files
+      .open(file)
+      .pipe(
+        Effect.catchTag(
+          "ResearchRefused",
+          ({ message }) => new ResearchRefused({ message: `Nothing was changed. ${message}` }),
+        ),
+      );
     const read = textIn(yield* attempt(() => object.bytes()));
     return read?.text ?? (yield* new ResearchRefused({ message: `Nothing was changed. ${path} isn't text.` }));
   });
 
   const change = Effect.fn("Research.change")(function* (id: string, changes: ReadonlyArray<Change>) {
     yield* check(id);
+    const values = changes.flatMap(({ params = [] }) => params);
+    const found = yield* files.find(
+      id,
+      values.filter(isFromFile).map(({ file }) => file),
+    );
     let room = MOST_BYTES_AT_ONCE;
     const take = Effect.fnUntraced(function* (value: Value | FromFile) {
-      const taken = typeof value === "object" && value !== null ? yield* valueIn(id, value.file) : value;
+      const taken = isFromFile(value) ? yield* valueIn(id, value.file, found) : value;
       room -= typeof taken === "string" ? taken.length : 0;
       if (room >= 0) return taken;
       return yield* new ResearchRefused({
@@ -156,9 +176,9 @@ const make = Effect.fnUntraced(function* (databases: Databases) {
     return yield* inDatabase<Page>(id, (database) => database.page(table, from));
   });
 
-  const row = Effect.fn("Research.row")(function* (id: string, table: string, at: number) {
+  const row = Effect.fn("Research.row")(function* (id: string, { table, at, print }: WantedRow) {
     yield* check(id);
-    return yield* inDatabase<ReadonlyArray<Value>>(id, (database) => database.row(table, at));
+    return yield* inDatabase<ReadonlyArray<Value> | null>(id, (database) => database.row(table, at, print));
   });
 
   const foldersIn = (id: string, paths: ReadonlyArray<string>) =>

@@ -156,7 +156,10 @@ const shapeOf = (sql: string, use: Use) => {
 
 const isUnsafe = (value: unknown) => Number.isInteger(value) && !Number.isSafeInteger(value);
 
-export const mayBeRounded = (value: Value) => isUnsafe(value) && Math.abs(Number(value)) <= BIGGEST_WHOLE_NUMBER;
+const isInfinite = (value: unknown) => typeof value === "number" && !Number.isFinite(value);
+
+export const isInexact = (value: Value) =>
+  isInfinite(value) || (isUnsafe(value) && Math.abs(Number(value)) <= BIGGEST_WHOLE_NUMBER);
 
 export const statementFor = ({ sql, params }: Command, use: Use): Statement => {
   const { sql: one, verb, places } = shapeOf(sql, use);

@@ -1,5 +1,9 @@
+import { env } from "cloudflare:workers";
+import { Effect } from "effect";
 import { expect, test } from "vitest";
+import { ArtifactStore } from "../src/artifacts/store.ts";
 import { createApp } from "../src/server/app.ts";
+import { docs } from "../src/server/docs.ts";
 import { agentFor } from "../verify/agent.ts";
 import { eavesdrop, homePages, pitch } from "../verify/samples.ts";
 import { APP, options } from "./options.ts";
@@ -81,6 +85,54 @@ test("a doc started from the dashboard belongs to the caller and opens empty", a
   });
 });
 
+test("asking again with the same id gives the same doc, and never brings back a deleted one", async () => {
+  const id = "retry234retry234";
+  const body = JSON.stringify({ title: "Minutes", id });
+  const same = await Promise.all(Array.from({ length: 5 }, async () => (await start(body)).json()));
+  expect(new Set(same.map((each) => JSON.stringify(each))).size).toBe(1);
+  expect(same[0]).toMatchObject({ artifact: { id, title: "Minutes", createdBy: "bob@example.com" } });
+  expect((await items("?limit=100")).filter(({ title }) => title === "Minutes")).toHaveLength(1);
+
+  const files = [{ path: "doc.md", text: "Agreed." }];
+  await alice.call("update_artifact", { id, basedOn: 1, title: "Final minutes", files });
+  const [before] = await items(`?ids=${id}`);
+  const stored = (await env.FILES.list()).objects.length;
+  expect(await (await start(body)).json()).toEqual({ artifact: before });
+  expect((await env.FILES.list()).objects).toHaveLength(stored);
+  expect(await alice.call("read_artifact", { id, paths: ["doc.md"] })).toMatchObject({
+    save: 2,
+    title: "Final minutes",
+    files: [{ text: "Agreed." }],
+  });
+
+  await alice.call("delete_artifact", { id });
+  const refused = await start(body);
+  expect([refused.status, await refused.json()]).toEqual([
+    400,
+    { message: expect.stringContaining("That one was deleted") },
+  ]);
+  expect(await items(`?ids=${id}`)).toEqual([]);
+});
+
+test("an id that belongs to something else is refused, even when it was taken a moment ago", async () => {
+  const page = await alice.create("Marigold", { "index.html": "<p>x</p>" });
+  const before = await items(`?ids=${page.id}`);
+  const refused = await start(JSON.stringify({ title: "Elm", id: page.id }));
+  const message = "That id already belongs to something that isn't a doc, so nothing was made. Start a new one.";
+  expect([refused.status, await refused.json()]).toEqual([400, { message }]);
+
+  const takenSinceLooking = Effect.gen(function* () {
+    const store = yield* ArtifactStore;
+    const late = docs({ ...store, those: () => Effect.succeed([]) });
+    return yield* Effect.flip(late.start("bob@example.com", { title: "Elm", id: page.id }));
+  });
+  const failure = await Effect.runPromise(
+    takenSinceLooking.pipe(Effect.provide(ArtifactStore.layer(env.DB, env.FILES))),
+  );
+  expect(failure).toMatchObject({ _tag: "InvalidSave", message });
+  expect(await items(`?ids=${page.id}`)).toEqual(before);
+});
+
 test("a request that makes no sense is refused with a reason", async () => {
   const many = Array.from({ length: 101 }, (_, at) => `a${at}`).join(",");
   const refused = await Promise.all([
@@ -92,6 +144,8 @@ test("a request that makes no sense is refused with a reason", async () => {
     start("not json"),
     start("{}"),
     start('{"title":" "}'),
+    start('{"title":"Notes","id":"short"}'),
+    start('{"title":"Notes","id":"has/slash/has/s/"}'),
   ]);
   for (const response of refused) {
     expect(response.status).toBe(400);

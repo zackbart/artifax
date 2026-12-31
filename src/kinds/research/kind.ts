@@ -8,7 +8,7 @@ import { EXAMPLE, PUBLIC_PATH } from "./public.ts";
 const HELPER = "/research.js";
 
 export const research: Kind = {
-  guide: `For research, ${RESEARCH_PATH} holds {}. Research has a SQLite database of its own and a store for any number of files, up to 90 MB each. Design whatever tables suit it. First create the artifact with only ${RESEARCH_PATH}, then use change_research to make tables and load rows, and add_research_files for documents, photos and raw data. People can already look through all of it, without a page.
+  guide: `For research, ${RESEARCH_PATH} holds {}. Research has a SQLite database of its own and a store for any number of files, up to 90 MB each. Design whatever tables suit it. First create the artifact with ${RESEARCH_PATH}, with or without its page, then use change_research to make tables and load rows, and add_research_files for documents, photos and raw data. People can already look through all of it, without a page.
 
 To show research your own way, add ${ENTRY_PATH} and any other files, as many pages, scripts and styles as you like, built apps included. In a built app use relative addresses, and keep its place in the address with ? or #, because the path can't change. Every HTML file gets a research object before its own scripts run:
 - const { rows } = await research.query("SELECT name, price FROM roofers WHERE price > ?", [100]) gives rows as objects such as { name, price }, at most 1,000 at a time.

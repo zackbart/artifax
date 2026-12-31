@@ -1,4 +1,4 @@
-import { describePart, describeWords } from "./anchor.ts";
+import { describePart, describeWords, viewNow } from "./anchor.ts";
 import type { FromPage } from "./messages.ts";
 import { visiblePart } from "./visible.ts";
 import type { Writing } from "./writing.ts";
@@ -34,7 +34,7 @@ export const startPicking = (page: string, send: (message: FromPage) => void, wr
     const anchor = describeWords(page, selection.getRangeAt(0));
     if (anchor === undefined) return false;
     selection.removeAllRanges();
-    send({ artifax: "picked", anchor });
+    send({ artifax: "picked", anchor, view: viewNow() });
     return true;
   };
 
@@ -53,7 +53,7 @@ export const startPicking = (page: string, send: (message: FromPage) => void, wr
     event.target instanceof Element && event.target.closest(selector) !== null;
 
   const pickPart = ({ target }: Event) => {
-    if (target instanceof Element) send({ artifax: "picked", anchor: describePart(page, target) });
+    if (target instanceof Element) send({ artifax: "picked", anchor: describePart(page, target), view: viewNow() });
   };
 
   const pickAt = (event: MouseEvent) => {

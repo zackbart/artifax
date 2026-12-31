@@ -115,8 +115,8 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
     }),
     HttpApiEndpoint.get("researchRow", "/artifacts/:id/research/row", {
       params: { id: Schema.String },
-      query: { table: Schema.String, at: Place },
-      success: Schema.Array(Value),
+      query: { table: Schema.String, at: Place, print: Schema.String },
+      success: Schema.NullOr(Schema.Array(Value)),
       error: [ArtifactNotFound, ResearchRefused],
     }),
     HttpApiEndpoint.get("researchFiles", "/artifacts/:id/research/files", {

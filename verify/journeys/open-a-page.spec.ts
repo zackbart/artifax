@@ -19,7 +19,7 @@ test("a page an agent saves shows up in the list and works when opened", async (
 test("the list puts the newest change first", async ({ page, agent }) => {
   const older = await agent.create("Pricing", heading("Pricing"));
   await agent.create("Onboarding", heading("Onboarding"));
-  const rows = page.getByRole("listitem");
+  const rows = page.locator(".cards").last().getByRole("listitem");
   await page.goto("/");
   await expect(rows.first()).toContainText("Onboarding");
 

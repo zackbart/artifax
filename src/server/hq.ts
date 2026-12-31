@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect";
-import type { Artifact } from "../artifacts/model.ts";
+import { type Artifact, ArtifactId } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { MOST_FOUND } from "../limits.ts";
 import type { Excerpt } from "../search/model.ts";
@@ -16,7 +16,7 @@ const Wanted = Schema.Struct({
   limit: Schema.FiniteFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MOST_FOUND })),
 }).check(Schema.makeFilter(({ ids, q }) => ids === null || q === "" || "Send ids or q, not both"));
 
-const NewDoc = Schema.fromJsonString(Schema.Struct({ title: Schema.String }));
+const NewDoc = Schema.fromJsonString(Schema.Struct({ title: Schema.String, id: Schema.optionalKey(ArtifactId) }));
 
 const wantedIn = (query: URLSearchParams) => ({
   ids:
@@ -57,8 +57,8 @@ const make = Effect.fnUntraced(function* ({ appOrigin }: { readonly appOrigin: s
   });
 
   const startDoc = Effect.fnUntraced(function* (request: Request, author: string) {
-    const { title } = yield* Schema.decodeEffect(NewDoc)(yield* Effect.promise(() => request.text()));
-    return item(yield* written.start(author, title));
+    const doc = yield* Schema.decodeEffect(NewDoc)(yield* Effect.promise(() => request.text()));
+    return item(yield* written.start(author, doc));
   });
 
   const respond = Effect.fn("Hq.respond")(

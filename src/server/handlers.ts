@@ -119,7 +119,7 @@ export const artifactsLayer = HttpApiBuilder.group(
       researchPage: ({ params, query }) =>
         research.page(params.id, query.table, query.from).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       researchRow: ({ params, query }) =>
-        research.row(params.id, query.table, query.at).pipe(Effect.catchTag("StorageFailure", Effect.die)),
+        research.row(params.id, query).pipe(Effect.catchTag("StorageFailure", Effect.die)),
       researchFiles: ({ params, query }) =>
         research
           .check(params.id)

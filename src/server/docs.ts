@@ -7,9 +7,15 @@ import { rewriteIn, untilItLands } from "./rewrite.ts";
 
 class TextChanged extends Data.TaggedError("TextChanged") {}
 
+const NOT_A_DOC = "That id already belongs to something that isn't a doc, so nothing was made. Start a new one.";
 const UNTITLED = "Untitled";
 const PICTURE = /^(.*)\.(avif|gif|jpe?g|png|svg|webp)$/i;
 const LONGEST_NAME = 60;
+
+interface NewDoc {
+  readonly title?: string;
+  readonly id?: string | undefined;
+}
 
 export const docs = (store: ArtifactStore["Service"]) => {
   const rewrite = rewriteIn(store);
@@ -20,10 +26,17 @@ export const docs = (store: ArtifactStore["Service"]) => {
     return yield* store.save({ id, basedOn: save, files: [{ path, upload: key }], remove: [], by });
   });
 
+  const findOrCreate = Effect.fnUntraced(function* (by: string, { title = UNTITLED, id }: NewDoc) {
+    const [made] = id === undefined ? [] : yield* store.those([id]);
+    if (made !== undefined) return made;
+    const { key } = yield* store.upload(new Uint8Array());
+    return yield* store.create({ id, title, files: [{ path: DOC_PATH, upload: key }], by });
+  });
+
   return {
-    start: Effect.fnUntraced(function* (by: string, title = UNTITLED) {
-      const { key } = yield* store.upload(new Uint8Array());
-      return yield* store.create({ title, files: [{ path: DOC_PATH, upload: key }], by });
+    start: Effect.fnUntraced(function* (by: string, doc: NewDoc = {}) {
+      const found = yield* findOrCreate(by, doc);
+      return found.main === DOC_PATH ? found : yield* new InvalidSave({ message: NOT_A_DOC });
     }),
     save: Effect.fnUntraced(function* (id: string, was: string, now: string, by: string) {
       return yield* rewrite({

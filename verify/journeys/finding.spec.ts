@@ -105,3 +105,36 @@ test("a pinned artifact shows first for everyone, and an agent can pin too", asy
   await expect(pinned.getByRole("link", { name: /Harbor plan/ })).toBeHidden();
   await expect(page.getByRole("link", { name: /Harbor plan/ })).toBeVisible();
 });
+
+test("a search that can't get through says so, instead of keeping what it found before", async ({
+  page,
+  agent,
+  appErrors,
+  proof,
+}) => {
+  await agent.create("Downpipe prices", { "doc.md": "Downpipes by the metre.\n" });
+  await agent.create("Chimney prices", { "doc.md": "Chimneys by the hour.\n" });
+  await page.goto("/");
+  const field = page.getByRole("searchbox");
+  await field.fill("downpipes");
+  await expect(page.getByText("1 found")).toBeVisible();
+  await page.context().setOffline(true);
+  await field.fill("chimneys");
+  await expect(page.getByText("The search didn't work.")).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByText("Downpipe prices")).toBeHidden();
+  await proof("search-offline");
+  await page.context().setOffline(false);
+  await expect(page.getByText("Chimney prices")).toBeVisible();
+  expect(appErrors.splice(0).length).toBeGreaterThan(0);
+});
+
+test("a list that didn't load says so soon, and comes back by itself", async ({ page, agent, appErrors, proof }) => {
+  await agent.create("Loft plan", { "doc.md": "Insulate it.\n" });
+  await page.route(/\/api\/artifacts$/, (route) => route.fulfill({ status: 500 }));
+  await page.goto("/");
+  await expect(page.getByText("Your pages didn't load.")).toBeVisible({ timeout: 3_000 });
+  await proof("list-did-not-load");
+  await page.unroute(/\/api\/artifacts$/);
+  await expect(page.getByText("Loft plan")).toBeVisible({ timeout: 10_000 });
+  expect(appErrors.splice(0).length).toBeGreaterThan(0);
+});

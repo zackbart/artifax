@@ -70,6 +70,25 @@ export const partOf = (element: Element) => element.closest(`main > [${FILE_MARK
 
 export const fileOf = (page: string, element: Element) => partOf(element)?.getAttribute(FILE_MARK) ?? page;
 
+export const viewNow = () => location.search + location.hash;
+
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+const isStart = (hash: string) => /^(#!?\/?|#top)?$/i.test(hash);
+const isPlaceOnPage = (hash: string) => isStart(hash) || document.getElementById(decoded(hash.slice(1))) !== null;
+
+export const isInView = ({ view }: Anchor) => {
+  if (view === undefined || view === viewNow()) return true;
+  const [, query, hash = ""] = /^([^#]*)(.*)$/s.exec(view) ?? [];
+  return query === location.search && isPlaceOnPage(hash) && isPlaceOnPage(location.hash);
+};
+
 export const describePart = (page: string, element: Element): Anchor =>
   WHOLE_PAGE.includes(element.localName)
     ? { kind: "part", page, selector: "body", tag: "body", text: "", around: { before: "", after: "" } }

@@ -92,8 +92,11 @@ export const getResearch = (id: string, signal: AbortSignal) => askResearch<Cont
 export const getResearchPage = (id: string, table: string, from: number, signal: AbortSignal) =>
   askResearch<Page>(id, "/page", { table, from: String(from) }, signal);
 
-export const getResearchRow = (id: string, table: string, at: number, signal: AbortSignal) =>
-  askResearch<ReadonlyArray<typeof Value.Type>>(id, "/row", { table, at: String(at) }, signal);
+export const getResearchRow = (
+  id: string,
+  { table, at, print }: { readonly table: string; readonly at: number; readonly print: string },
+  signal: AbortSignal,
+) => askResearch<ReadonlyArray<typeof Value.Type> | null>(id, "/row", { table, at: String(at), print }, signal);
 
 export const getResearchFiles = (
   id: string,

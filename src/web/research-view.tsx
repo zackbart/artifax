@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Table } from "../research/model.ts";
 import { getResearch, type OpenArtifact } from "./api.ts";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { ResearchFiles } from "./research-files.tsx";
 import { ResearchTable } from "./research-table.tsx";
 import { Button } from "./ui/button.tsx";
 
-const CHECK_EVERY_MS = 4_000;
 const FILES = Symbol("files");
 const count = new Intl.NumberFormat("en");
 
@@ -21,7 +21,9 @@ export function ResearchView({ artifact }: { readonly artifact: OpenArtifact }) 
 
   if (contents.data === undefined) {
     return (
-      <div className="data">{contents.isError && <p className="notice">The data didn't load. Trying again.</p>}</div>
+      <div className="data">
+        {didNotLoad(contents) && <p className="notice">The data didn't load. Trying again.</p>}
+      </div>
     );
   }
 
@@ -51,7 +53,7 @@ export function ResearchView({ artifact }: { readonly artifact: OpenArtifact }) 
         )}
       </nav>
       {table === undefined ? (
-        <ResearchFiles key={files} id={id} contentUrl={artifact.contentUrl} />
+        <ResearchFiles id={id} contentUrl={artifact.contentUrl} />
       ) : table.problem !== undefined ? (
         <div className="sheet">
           <p className="notice">This can't be read. {table.problem}</p>

@@ -15,7 +15,7 @@ interface Opened {
 interface PageOptions {
   readonly watched: ReadonlyArray<Watched>;
   readonly picking: boolean;
-  readonly onPicked: (anchor: Anchor) => void;
+  readonly onPicked: (anchor: Anchor, view: string | undefined) => void;
   readonly onCancelled: () => void;
   readonly onLeave: () => void;
 }
@@ -25,7 +25,7 @@ export interface LivePage {
   readonly silent: boolean;
   readonly times: number;
   readonly holds: (path: string) => boolean;
-  readonly spot: RefObject<string>;
+  readonly view: RefObject<string>;
   readonly places: ReadonlyMap<string, Place> | undefined;
   readonly hovered: Rect | null;
   readonly reveal: (id: string) => void;
@@ -53,7 +53,7 @@ export const useFromPage = (frame: Frame, act: (message: FromPage) => void) => {
 export const usePage = (frame: Frame, options: PageOptions): LivePage => {
   const { watched, picking } = options;
   const [opened, setOpened] = useState<Opened>({ path: undefined, parts: [], silent: false, times: 0 });
-  const spot = useRef("");
+  const view = useRef("");
   const [ownPlaces, setPlaces] = useState<ReadonlyMap<string, Place>>();
   const [framePlaces, setFramePlaces] = useState<ReadonlyMap<string, Place>>();
   const places = useMemo(
@@ -67,6 +67,7 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
 
   useFromPage(frame, (message) => {
     isThere.current = true;
+    if (message.artifax === "ready" || message.artifax === "at") view.current = message.view;
     if (message.artifax === "ready") {
       setPlaces(undefined);
       setFramePlaces(undefined);
@@ -76,10 +77,9 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
       const set = message.inFrames === true ? setFramePlaces : setPlaces;
       set(new Map(message.places.map((place) => [place.id, place])));
     }
-    if (message.artifax === "at") spot.current = `#${message.spot}`;
     if (message.artifax === "leave") options.onLeave();
     if (message.artifax === "hover") setHovered(message.rect);
-    if (message.artifax === "picked" && picking) options.onPicked(message.anchor);
+    if (message.artifax === "picked" && picking) options.onPicked(message.anchor, message.view);
     if (message.artifax === "cancelled" && picking) options.onCancelled();
   });
 
@@ -105,7 +105,7 @@ export const usePage = (frame: Frame, options: PageOptions): LivePage => {
     silent: opened.silent,
     times: opened.times,
     holds,
-    spot,
+    view,
     places,
     hovered: picking ? hovered : null,
     reveal,

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { MOST_FOUND } from "../limits.ts";
 import { AboutArtifact, Drawing } from "./about-artifact.tsx";
 import { type Found, searchArtifacts } from "./api.ts";
+import { CHECK_EVERY_MS, didNotLoad } from "./loading.ts";
 import { Button } from "./ui/button.tsx";
 
 const PAUSE_IN_TYPING_MS = 150;
@@ -28,9 +29,10 @@ export function SearchResults({ words }: { readonly words: string }) {
     queryKey: ["search", settled],
     queryFn: ({ signal }) => searchArtifacts(settled, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: ({ state }) => (state.data?.isComplete === false ? STILL_READING_MS : false),
+    refetchInterval: ({ state }) =>
+      state.status === "error" ? CHECK_EVERY_MS : state.data?.isComplete === false ? STILL_READING_MS : false,
   });
-  if (results.isError) {
+  if (didNotLoad(results)) {
     return (
       <div className="notice">
         <p>The search didn't work.</p>

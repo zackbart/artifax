@@ -131,3 +131,22 @@ test("an agent hears about script errors, missing files and sideways scrolling, 
   const kit = await agent.create("Eavesdrop", eavesdrop);
   await keep("brand-kit", (await agent.look({ id: kit.id })).pictures);
 });
+
+test("an agent looks at one view of a page by its ? or #", async ({ agent }) => {
+  const { id } = await agent.create("Views", {
+    "index.html": `<!doctype html><body style="margin: 0"><script>
+      const tall = location.hash === "#/tall" ? 3210 : new URLSearchParams(location.search).get("tall") ?? 100;
+      document.body.append(Object.assign(document.createElement("div"), { style: "height:" + tall + "px" }));
+    </script>`,
+  });
+  const heightOf = async (path?: string) =>
+    Number(/of (\d+) pixels/.exec((await agent.look({ id, ...(path !== undefined && { path }) })).shown)?.[1]);
+  expect(await heightOf()).toBe(900);
+  expect(await heightOf("index.html?tall=2345")).toBe(2345);
+  expect(await heightOf("index.html#/tall")).toBe(3210);
+  expect(await agent.refusal("look_at_artifact", { id, path: "nope.html?tall=1" })).toContain(
+    "There is no nope.html in",
+  );
+  const deck = await agent.create("Pitch", pitch);
+  expect((await agent.look({ id: deck.id, path: "slides/cover.html#top" })).shown).toContain("of 1080 pixels");
+});
