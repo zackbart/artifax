@@ -17,18 +17,19 @@ export const openFile = (store: ArtifactStore["Service"]) => {
   const open = openWhole(store);
 
   const openMade = Effect.fnUntraced(function* (id: string, path: string) {
-    const { main, save } = yield* store.get(id);
+    const { main, save, brandId } = yield* store.get(id);
     if (!KINDS[main].makes.includes(path)) return yield* new FileNotFound({ id, path });
     const body = open(id).pipe(Effect.map(({ kind, ...opened }): BodyInit => kind.make(opened, path)));
-    return { etag: `"made-${save}"`, body, main };
+    return { etag: `"made-${save}"`, body, main, brandId };
   });
 
   return (id: string, path: string) => {
     const file = store.open(id, path).pipe(
-      Effect.map(({ object, main }) => ({
+      Effect.map(({ object, main, brandId }) => ({
         etag: object.httpEtag,
         body: Effect.succeed<BodyInit>(object.body),
         main,
+        brandId,
       })),
     );
     return mayBeMade(path) ? file.pipe(Effect.catchTag("FileNotFound", () => openMade(id, path))) : file;

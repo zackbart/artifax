@@ -1,5 +1,5 @@
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { escapeHtml, type Kind, type Opened, parseJson, pathsOf, type Seen, type View } from "../kind.ts";
+import { escapeHtml, type Kind, type Opened, parseJson, pathsOf, savedIn, type Seen, type View } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
 import { wordsShownIn } from "../shown-text.ts";
 
@@ -94,7 +94,7 @@ const leftOpen = async (page: string, expected: ReadonlyArray<string>) => {
 const problems = async (opened: Opened) => {
   const { texts } = opened;
   const { slides, problems: inOrder, written, page } = read(opened);
-  const saved = new Set(pathsOf(opened));
+  const available = savedIn(opened);
   const missing = slides.filter((name) => !texts.has(fileOf(name)));
   const unlisted = [...texts.keys()].filter(
     (path) => SLIDE_FILE.test(path) && !slides.some((name) => fileOf(name) === path),
@@ -104,7 +104,7 @@ const problems = async (opened: Opened) => {
     written.map(([name]) => name),
   );
   const inSlides = await Promise.all(
-    written.map(([name, html]) => problemsIn(fileOf(name), new Response(html), saved, "")),
+    written.map(([name, html]) => problemsIn(fileOf(name), new Response(html), available, "")),
   );
   return [
     ...inOrder,

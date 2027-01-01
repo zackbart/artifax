@@ -1,6 +1,16 @@
 import { Result } from "effect";
 import { ENTRY_PATH } from "../../artifacts/main-file.ts";
-import { type Box, isHtml, type Kind, PAGE_WIDTH, pathsOf, readerOf, screenHeight, viewOfPage } from "../kind.ts";
+import {
+  type Box,
+  isHtml,
+  type Kind,
+  PAGE_WIDTH,
+  pathsOf,
+  readerOf,
+  savedIn,
+  screenHeight,
+  viewOfPage,
+} from "../kind.ts";
 import { problemsIn } from "../problems.ts";
 import { wordsShownIn } from "../shown-text.ts";
 import { Board, type Item } from "./model.ts";
@@ -49,7 +59,7 @@ const remarksOn = ({ id, width, height, needsWidth, needsHeight }: Box, items: R
 };
 
 export const board: Kind = {
-  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. ${SIZES} Don't size anything with vh in a design without a height, because then the board can only show its first screen. Use title and note to say what's different about each one. Keep what designs share, such as brand.css, in one file they all link to.`,
+  guide: `For a design board, ${BOARD_PATH} lays out designs side by side to compare, like this: ${EXAMPLE}. Each item is a whole HTML page, a picture or a video, and artifax places the rows, zooms and opens them, so don't build any of that. Show the same page at more than one width to check it on a phone. ${SIZES} Don't size anything with vh in a design without a height, because then the board can only show its first screen. Use title and note to say what's different about each one. Keep what designs share in one CSS file they all link to, or attach a brand kit with brandId so every design gets its live colors, fonts and logos automatically.`,
   assets: [SCRIPT, LOOK, IN_DESIGNS],
   makes: [ENTRY_PATH],
   make: ({ artifact, texts }) => {
@@ -109,8 +119,9 @@ export const board: Kind = {
   },
   problems: async (opened) => {
     const saved = new Set(pathsOf(opened));
+    const available = savedIn(opened);
     const pages = [...opened.texts].filter(([path]) => isHtml(path));
-    const inPages = await Promise.all(pages.map(([path, html]) => problemsIn(path, new Response(html), saved)));
+    const inPages = await Promise.all(pages.map(([path, html]) => problemsIn(path, new Response(html), available)));
     const found = read(opened.texts.get(BOARD_PATH));
     if (Result.isFailure(found)) {
       return [`${found.failure} Until then the board looks empty. Write it like this: ${EXAMPLE}`, ...inPages.flat()];

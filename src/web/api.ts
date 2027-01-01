@@ -3,7 +3,24 @@ import type { Anchor, Thread } from "../comments/model.ts";
 import type { Contents, Folder, Page, Sharing, Value } from "../research/model.ts";
 import type { Excerpt } from "../search/model.ts";
 
-export type OpenArtifact = ArtifactWithFiles & { readonly contentUrl: string; readonly publicLink: string | null };
+export interface BrandLink {
+  readonly id: string;
+  readonly title: string;
+  readonly save: number;
+  readonly fonts: string | null;
+}
+
+export interface BrandChoice {
+  readonly id: string;
+  readonly title: string;
+  readonly colors: ReadonlyArray<string>;
+}
+
+export type OpenArtifact = ArtifactWithFiles & {
+  readonly contentUrl: string;
+  readonly publicLink: string | null;
+  readonly brand: BrandLink | null;
+};
 
 export interface Found {
   readonly artifact: Artifact;
@@ -46,6 +63,8 @@ const artifactPath = (id: string) => `/artifacts/${encodeURIComponent(id)}`;
 
 export const listArtifacts = (signal: AbortSignal) => call<ReadonlyArray<Artifact>>("/artifacts", { signal });
 
+export const listBrands = (signal: AbortSignal) => call<ReadonlyArray<BrandChoice>>("/brands", { signal });
+
 export const searchArtifacts = (words: string, signal: AbortSignal) =>
   call<{ readonly found: ReadonlyArray<Found>; readonly isComplete: boolean }>(
     `/search?${new URLSearchParams({ words }).toString()}`,
@@ -74,6 +93,9 @@ export const setPublic = (id: string, isPublic: boolean) =>
 
 export const setPinned = (id: string, isPinned: boolean) =>
   send<Artifact>("PUT", `${artifactPath(id)}/pinned`, { isPinned });
+
+export const setBrand = (id: string, brandId: string | null) =>
+  send<Artifact>("PUT", `${artifactPath(id)}/brand`, { brandId });
 
 export const findWords = async (id: string, words: Words) =>
   (await send<{ readonly found: boolean }>("POST", `${artifactPath(id)}/words/find`, words)).found;

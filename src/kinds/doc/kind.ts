@@ -1,7 +1,7 @@
 import type { JSONContent } from "@tiptap/core";
 import { DOC_PATH, ENTRY_PATH } from "../../artifacts/main-file.ts";
 import { LONGEST_DOC } from "../../limits.ts";
-import { type Kind, pathsOf, viewOfPage } from "../kind.ts";
+import { type Kind, savedIn, viewOfPage } from "../kind.ts";
 import { problemsIn } from "../problems.ts";
 import { textAsHtml } from "./html.ts";
 import { docPage } from "./page.ts";
@@ -54,7 +54,7 @@ export const doc: Kind = {
     }
     const content = contentOf(opened.texts);
     const [first] = content;
-    const inPage = await problemsIn(DOC_PATH, new Response(textAsHtml(content)), new Set(pathsOf(opened)));
+    const inPage = await problemsIn(DOC_PATH, new Response(textAsHtml(content)), savedIn(opened));
     return [
       ...(first?.type === "heading" && first.attrs?.["level"] === 1
         ? [`${DOC_PATH} starts with a big heading, but the title is already shown on top. Take the heading out.`]

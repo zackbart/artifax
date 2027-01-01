@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { DocState } from "../bridge/messages.ts";
 import type { Artifact } from "../artifacts/model.ts";
 import { addPicture, type OpenArtifact, renameArtifact, saveDoc } from "./api.ts";
@@ -76,6 +76,24 @@ export const useDoc = (id: string, frame: RefObject<HTMLIFrameElement | null>, o
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [state, gone]);
+
+  const brandId = shown?.brand?.id ?? null;
+  const brandSave = shown?.brand?.save ?? 0;
+  const brandFonts = shown?.brand?.fonts ?? null;
+  const tellBrand = useEffectEvent(() => {
+    if (address === "") return;
+    tellPage(frame, {
+      artifax: "docBrand",
+      href: brandId === null ? null : `${address}_brand/brand.css?v=${brandSave}`,
+      fonts: brandId === null ? null : brandFonts,
+      address,
+      version: brandId === null ? "" : `${brandId}-${brandSave}`,
+    });
+  });
+  useEffect(() => {
+    if (!isDoc || page.times === 0) return;
+    tellBrand();
+  }, [isDoc, page.times, brandId, brandSave, brandFonts]);
 
   return {
     isDoc,

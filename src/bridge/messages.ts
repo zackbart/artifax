@@ -36,6 +36,13 @@ export type ToPage =
   | { readonly artifax: "docSaved"; readonly answer: "saved" | "changed" | "failed"; readonly by?: string }
   | { readonly artifax: "docRenamed"; readonly isSaved: boolean }
   | { readonly artifax: "docChanged"; readonly by: string; readonly title: string; readonly address: string }
+  | {
+      readonly artifax: "docBrand";
+      readonly href: string | null;
+      readonly fonts: string | null;
+      readonly address: string;
+      readonly version: string;
+    }
   | { readonly artifax: "pictureAdded"; readonly path: string | null; readonly address: string }
   | { readonly artifax: "reveal"; readonly id: string };
 

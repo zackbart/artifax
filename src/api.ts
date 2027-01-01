@@ -34,10 +34,19 @@ export class SignedIn extends HttpApiMiddleware.Service<SignedIn, { provides: Vi
 
 const Place = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
+const BrandLink = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  save: Schema.Int,
+  fonts: Schema.NullOr(Schema.String),
+});
+const BrandChoice = Schema.Struct({ id: Schema.String, title: Schema.String, colors: Schema.Array(Schema.String) });
+
 class ArtifactsApi extends HttpApiGroup.make("artifacts")
   .add(
     HttpApiEndpoint.get("me", "/me", { success: Schema.Struct({ author: Schema.String }) }),
     HttpApiEndpoint.get("list", "/artifacts", { success: Schema.Array(Artifact) }),
+    HttpApiEndpoint.get("brands", "/brands", { success: Schema.Array(BrandChoice) }),
     HttpApiEndpoint.get("search", "/search", {
       query: { words: Schema.String },
       success: Schema.Struct({
@@ -51,6 +60,7 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
         ...ArtifactWithFiles.fields,
         contentUrl: Schema.String,
         publicLink: Schema.NullOr(Schema.String),
+        brand: Schema.NullOr(BrandLink),
       }),
       error: ArtifactNotFound,
     }),
@@ -81,6 +91,12 @@ class ArtifactsApi extends HttpApiGroup.make("artifacts")
       payload: Schema.Struct({ isPinned: Schema.Boolean }),
       success: Artifact,
       error: ArtifactNotFound,
+    }),
+    HttpApiEndpoint.put("setBrand", "/artifacts/:id/brand", {
+      params: { id: Schema.String },
+      payload: Schema.Struct({ brandId: Schema.NullOr(Schema.String) }),
+      success: Artifact,
+      error: [ArtifactNotFound, InvalidSave],
     }),
     HttpApiEndpoint.post("findWords", "/artifacts/:id/words/find", {
       params: { id: Schema.String },

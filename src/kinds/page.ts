@@ -1,5 +1,5 @@
 import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import { isHtml, type Kind, PAGE_WIDTH, pathsOf, viewOfPage } from "./kind.ts";
+import { isHtml, type Kind, PAGE_WIDTH, savedIn, viewOfPage } from "./kind.ts";
 import { problemsIn } from "./problems.ts";
 import { wordsShownIn } from "./shown-text.ts";
 
@@ -18,7 +18,7 @@ export const page: Kind = {
       .map(([, html]) => wordsShownIn(html))
       .join(" "),
   problems: async (opened) => {
-    const saved = new Set(pathsOf(opened));
+    const saved = savedIn(opened);
     const found = [...opened.texts].map(([path, html]) => problemsIn(path, new Response(html), saved));
     return (await Promise.all(found)).flat();
   },

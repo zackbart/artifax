@@ -4,6 +4,7 @@ import type { ArtifactWithFiles } from "../artifacts/model.ts";
 export interface Opened {
   readonly artifact: ArtifactWithFiles;
   readonly texts: ReadonlyMap<string, string>;
+  readonly brandFiles?: ReadonlySet<string>;
 }
 
 export interface Box {
@@ -74,6 +75,11 @@ export const viewOfPage = (path: string, width: number, height = screenHeight(wi
 });
 
 export const pathsOf = ({ artifact }: Opened) => artifact.files.map(({ path }) => path);
+
+export const savedIn = (opened: Opened) => {
+  const own = new Set(pathsOf(opened));
+  return { has: (path: string) => own.has(path) || (opened.brandFiles?.has(path) ?? false) };
+};
 
 export const isHtml = (path: string) => /\.html?$/i.test(path);
 
