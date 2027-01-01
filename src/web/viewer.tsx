@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FRAME_SANDBOX } from "../frame.ts";
 import type { Artifact } from "../artifacts/model.ts";
+import { BrandPanel } from "./brand-panel.tsx";
 import { CommentPanel } from "./comment-panel.tsx";
 import { DeleteQuestion } from "./delete-question.tsx";
 import { EditPanel, RenamePanel } from "./edit-panel.tsx";
@@ -13,6 +14,7 @@ import {
   type OpenArtifact,
   renameArtifact,
   saidBy,
+  setBrand,
   setPinned,
   setPublic,
 } from "./api.ts";
@@ -34,6 +36,9 @@ import { ShareResearch } from "./what-people-get.tsx";
 
 const NOT_YET_SAVED = { saving: "Saving…", failed: "Not saved yet. Trying again." };
 
+const brandKeyOf = (artifact: OpenArtifact | undefined) =>
+  artifact?.brand == null ? "" : `${artifact.brand.id}:${artifact.brand.save}`;
+
 export function Viewer({ id }: { readonly id: string }) {
   const client = useQueryClient();
   const queryKey = ["artifact", id];
@@ -44,8 +49,13 @@ export function Viewer({ id }: { readonly id: string }) {
     retry: (failures, error) => !isGone(error) && failures < 2,
   });
   const [shown, setShown] = useState<OpenArtifact>();
-  const [loaded, setLoaded] = useState<{ readonly save: number; readonly address: string }>();
+  const [loaded, setLoaded] = useState<{
+    readonly save: number;
+    readonly brandKey: string;
+    readonly address: string;
+  }>();
   const [isSharing, setSharing] = useState(false);
+  const [isPickingBrand, setPickingBrand] = useState(false);
   const [isRenaming, setRenaming] = useState(false);
   const [isAsking, setAsking] = useState(false);
   const [isDeleted, setDeleted] = useState(false);
@@ -67,13 +77,14 @@ export function Viewer({ id }: { readonly id: string }) {
   );
   const { picking, page } = comments;
   const publicLink = latest.data?.publicLink ?? null;
+  const brand = latest.data?.brand ?? null;
 
   const showSaved = async (saved: Artifact) => {
     await client.cancelQueries({ queryKey });
     if (shown?.save !== saved.save - 1) return client.invalidateQueries({ queryKey });
-    const current = { ...shown, ...saved, publicLink };
+    const current = { ...shown, ...saved, publicLink, brand };
     client.setQueryData(queryKey, current);
-    setShown(current);
+    setShown({ ...current, brand: shown.brand });
   };
   const writing = useWriting(id, frame, {
     page,
@@ -91,11 +102,17 @@ export function Viewer({ id }: { readonly id: string }) {
     onSaved: showSaved,
   });
   const isDeck = shown?.main === "deck.json";
+  const isBrandKit = shown?.main === "brand.json";
   const keepsItsPlace = isDeck || shown?.main === "board.json";
   const isResearch = shown?.main === "research.json";
   const hasPage = !isResearch || shown.files.some(({ path }) => path === "index.html");
   const share = async (isPublic: boolean) => {
     await setPublic(id, isPublic);
+    await client.invalidateQueries({ queryKey });
+  };
+  const changeBrand = async (brandId: string | null) => {
+    await setBrand(id, brandId);
+    setInUse(false);
     await client.invalidateQueries({ queryKey });
   };
   const isOnData = isResearch && (wantsData || !hasPage);
@@ -108,10 +125,14 @@ export function Viewer({ id }: { readonly id: string }) {
     setShown(artifact);
     setLoaded({
       save: artifact.save,
+      brandKey: brandKeyOf(artifact),
       address: path !== undefined && isStillThere ? addressOf(artifact, path, page.view.current) : artifact.contentUrl,
     });
   };
-  const isNewer = latest.data !== undefined && latest.data.save > (shown?.save ?? 0);
+  const latestBrandKey = brandKeyOf(latest.data);
+  const shownBrandKey = brandKeyOf(shown);
+  const isBrandChanged = latest.data !== undefined && shown !== undefined && latestBrandKey !== shownBrandKey;
+  const isNewer = latest.data !== undefined && (latest.data.save > (shown?.save ?? 0) || isBrandChanged);
   if (isNewer && !isBusy && !doc.isDoc) open(latest.data);
 
   if (isNewer && doc.isDoc) setShown(latest.data);
@@ -162,6 +183,7 @@ export function Viewer({ id }: { readonly id: string }) {
     writing.close();
     comments.close();
     setSharing(false);
+    setPickingBrand(false);
     setRenaming(false);
   };
 
@@ -174,6 +196,10 @@ export function Viewer({ id }: { readonly id: string }) {
     closePanels();
     setSharing(on);
   };
+  const setBrandOnly = (on: boolean) => {
+    closePanels();
+    setPickingBrand(on);
+  };
   const toggleData = () => {
     closePanels();
     setInUse(false);
@@ -185,6 +211,7 @@ export function Viewer({ id }: { readonly id: string }) {
   };
   const rename = async (wanted: string) => showSaved(await renameArtifact(id, wanted));
   const toggleSharing = () => setSharingOnly(!isSharing);
+  const toggleBrand = () => setBrandOnly(!isPickingBrand);
 
   const title = latest.data?.title;
   useEffect(() => {
@@ -192,7 +219,11 @@ export function Viewer({ id }: { readonly id: string }) {
   }, [title]);
 
   const newer =
-    !gone && !doc.isDoc && shown !== undefined && latest.data !== undefined && latest.data.save > shown.save;
+    !gone &&
+    !doc.isDoc &&
+    shown !== undefined &&
+    latest.data !== undefined &&
+    (latest.data.save > shown.save || latestBrandKey !== shownBrandKey);
 
   return (
     <div className="viewer">
@@ -250,6 +281,11 @@ export function Viewer({ id }: { readonly id: string }) {
                 Comments{comments.unresolved.length > 0 && ` ${comments.unresolved.length}`}
               </Button>
             )}
+            {!isBrandKit && brand !== null && (
+              <Button look="quiet" expanded={isPickingBrand} onClick={toggleBrand}>
+                <span className="brand-label">{brand.title}</span>
+              </Button>
+            )}
             {publicLink !== null && (
               <Button look="quiet" expanded={isSharing} onClick={toggleSharing}>
                 Public
@@ -259,6 +295,7 @@ export function Viewer({ id }: { readonly id: string }) {
               label="More"
               items={[
                 { label: isPinned ? "Unpin for the team" : "Pin for the team", onChoose: () => void togglePinned() },
+                ...(!isBrandKit ? [{ label: "Brand kit", onChoose: () => setBrandOnly(true) }] : []),
                 { label: "Share outside the team", onChoose: () => setSharingOnly(true) },
                 ...(isOnData ? [{ label: "Rename", onChoose: openRenaming }] : []),
                 ...(isResearch ? [] : [{ label: "Make a copy", onChoose: () => void makeCopy() }]),
@@ -295,7 +332,7 @@ export function Viewer({ id }: { readonly id: string }) {
           <div ref={stage} className="page" data-presenting={show.presenting} hidden={isOnData}>
             {hasPage && (
               <iframe
-                key={loaded?.save}
+                key={loaded === undefined ? undefined : `${loaded.save}:${loaded.brandKey}`}
                 ref={frame}
                 title={title}
                 src={loaded?.address}
@@ -330,6 +367,7 @@ export function Viewer({ id }: { readonly id: string }) {
             ) : (
               <SharePanel link={publicLink} needsAPage={false} onChange={share} />
             ))}
+          {isPickingBrand && !isBrandKit && <BrandPanel brand={brand} isDoc={doc.isDoc} onChange={changeBrand} />}
           {writing.isOpen && <EditPanel title={shown.title} writing={writing} onRename={rename} />}
           {isRenaming && <RenamePanel title={shown.title} onRename={rename} onClose={() => setRenaming(false)} />}
         </div>

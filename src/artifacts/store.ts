@@ -16,7 +16,7 @@ import {
 import { BIGGEST_FILE } from "../limits.ts";
 import { attempt } from "./attempt.ts";
 import { checkChange, checkNew, checkTitle, mainFileStays } from "./checks.ts";
-import { ENTRY_PATH, isMainFile, KIND_NAMES, type MainFile, mayHold, RESEARCH_PATH } from "./main-file.ts";
+import { BRAND_PATH, ENTRY_PATH, isMainFile, KIND_NAMES, type MainFile, mayHold, RESEARCH_PATH } from "./main-file.ts";
 
 const EVERY_ROW = -1;
 const UPLOAD_LIFETIME_MS = 60 * 60 * 1000;
@@ -36,6 +36,7 @@ export interface FileChange {
 export interface CreateInput {
   readonly id?: string | undefined;
   readonly title: string;
+  readonly brandId?: string | null | undefined;
   readonly files: ReadonlyArray<FileChange>;
   readonly by: string;
 }
@@ -44,6 +45,7 @@ export interface SaveInput {
   readonly id: string;
   readonly basedOn: number;
   readonly title?: string | undefined;
+  readonly brandId?: string | null | undefined;
   readonly files: ReadonlyArray<FileChange>;
   readonly remove: ReadonlyArray<string>;
   readonly by: string;
@@ -59,6 +61,7 @@ export interface OpenFile {
   readonly path: string;
   readonly save: number;
   readonly main: MainFile;
+  readonly brandId: string | null;
   readonly object: R2ObjectBody;
 }
 
@@ -71,6 +74,8 @@ const NO_COPY =
   "Research can't be copied yet, because its tables and stored files wouldn't come along. Nothing was made.";
 const WAS_DELETED = "That one was deleted, so it wasn't made again. Start a new one.";
 const NEEDS_A_PAGE = "Research needs its own page, index.html, before it can have a public link.";
+const NO_BRAND_ON_BRAND = "A brand kit can't use another brand kit.";
+const UNKNOWN_BRAND = "That brand kit doesn't exist. Pick a brand kit artifact.";
 
 type Choose = (artifact: ArtifactWithFiles) => ReadonlyArray<string>;
 
@@ -85,6 +90,11 @@ export class ArtifactStore extends Context.Service<
     copy(input: CopyInput): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPublic(id: string, isPublic: boolean): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     setPinned(id: string, isPinned: boolean): Effect.Effect<Artifact, ArtifactNotFound | StorageFailure>;
+    setBrand(
+      id: string,
+      brandId: string | null,
+      by: string,
+    ): Effect.Effect<Artifact, ArtifactNotFound | InvalidSave | StorageFailure>;
     dataChanged(id: string, by?: string): Effect.Effect<void>;
     findPublic(key: string): Effect.Effect<string | undefined, StorageFailure>;
     get(id: string): Effect.Effect<ArtifactWithFiles, ArtifactNotFound | StorageFailure>;
@@ -99,7 +109,9 @@ export class ArtifactStore extends Context.Service<
 }
 
 const ARTIFACT_COLUMNS = `id, title, main, save, created_at AS createdAt, created_by AS createdBy,
-  updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey, pinned_at AS pinnedAt`;
+  updated_at AS updatedAt, updated_by AS updatedBy, public_key AS publicKey, pinned_at AS pinnedAt, brand_id AS brandId`;
+
+const BRAND_EXISTS = `(? IS NULL OR EXISTS (SELECT 1 FROM artifacts WHERE id = ? AND main = '${BRAND_PATH}'))`;
 
 const UPLOADS_READY = `(SELECT count(*) FROM json_each(?) AS wanted JOIN blobs ON blobs.key = wanted.value
   WHERE blobs.taken = 0 AND blobs.expires_at > ?) = ?`;
@@ -186,8 +198,15 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
   const findArtifact = (id: string) =>
     attempt(() => db.prepare(`SELECT ${ARTIFACT_COLUMNS} FROM artifacts WHERE id = ?`).bind(id).first<Artifact>());
 
+  const findBrandKit = (id: string) =>
+    attempt(() =>
+      db.prepare(`SELECT id FROM artifacts WHERE id = ? AND main = '${BRAND_PATH}'`).bind(id).first<string>("id"),
+    );
+
   const create = Effect.fn("ArtifactStore.create")(function* (input: CreateInput) {
     const { title, main } = yield* checkNew(input);
+    const brandId = input.brandId ?? null;
+    if (brandId !== null && main === BRAND_PATH) return yield* new InvalidSave({ message: NO_BRAND_ON_BRAND });
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
     const { id = newId() } = input;
@@ -196,25 +215,52 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
       db.batch<Artifact>([
         db
           .prepare(
-            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by)
-             SELECT ?, ?, ?, 1, ?, ?, ?, ?, ?
-             WHERE ${UPLOADS_READY} AND NOT EXISTS (SELECT 1 FROM deleted_artifacts WHERE id = ?)
+            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by, brand_id)
+             SELECT ?, ?, ?, 1, ?, ?, ?, ?, ?, ?
+             WHERE ${UPLOADS_READY} AND ${BRAND_EXISTS} AND NOT EXISTS (SELECT 1 FROM deleted_artifacts WHERE id = ?)
              ON CONFLICT (id) DO NOTHING
              RETURNING ${ARTIFACT_COLUMNS}`,
           )
-          .bind(id, title, main, token, now, input.by, now, input.by, keys, now, input.files.length, id),
+          .bind(
+            id,
+            title,
+            main,
+            token,
+            now,
+            input.by,
+            now,
+            input.by,
+            brandId,
+            keys,
+            now,
+            input.files.length,
+            brandId,
+            brandId,
+            id,
+          ),
         db.prepare("SELECT id FROM deleted_artifacts WHERE id = ?").bind(id),
         ...landFiles(id, token, input.files, [], now),
       ]),
     );
     if (deleted?.results.length === 1) return yield* new InvalidSave({ message: WAS_DELETED });
-    return created?.results[0] ?? (yield* findArtifact(id)) ?? (yield* new UploadExpired());
+    const landed = created?.results[0] ?? (yield* findArtifact(id));
+    if (landed !== null) return landed;
+    if (brandId !== null && (yield* findBrandKit(brandId)) === null) {
+      return yield* new InvalidSave({ message: UNKNOWN_BRAND });
+    }
+    return yield* new UploadExpired();
   });
 
   const explainRefusal = Effect.fnUntraced(function* (input: SaveInput) {
     const current = yield* findArtifact(input.id);
     if (current === null) return yield* new ArtifactNotFound({ id: input.id });
-    if (current.save === input.basedOn) return yield* new UploadExpired();
+    if (current.save === input.basedOn) {
+      if (input.brandId !== undefined && input.brandId !== null) {
+        if (current.main === BRAND_PATH) return yield* new InvalidSave({ message: NO_BRAND_ON_BRAND });
+        if ((yield* findBrandKit(input.brandId)) === null) return yield* new InvalidSave({ message: UNKNOWN_BRAND });
+      }
+      return yield* new UploadExpired();
+    }
     const changed = yield* attempt(() =>
       db
         .prepare(
@@ -251,16 +297,38 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     const keys = yield* uploadKeys(input.files);
     const now = yield* Clock.currentTimeMillis;
     const token = crypto.randomUUID();
+    const hasBrand = input.brandId !== undefined ? 1 : 0;
+    const nextBrand = input.brandId ?? null;
     const [saved] = yield* attempt(() =>
       db.batch<Artifact>([
         db
           .prepare(
             `UPDATE artifacts
-             SET save = save + 1, save_token = ?, title = coalesce(?, title), updated_at = ?, updated_by = ?
+             SET save = save + 1, save_token = ?, title = coalesce(?, title), updated_at = ?, updated_by = ?,
+                 brand_id = iif(?, ?, brand_id)
              WHERE id = ? AND save = ? AND ${UPLOADS_READY}
+               AND (? = 0 OR ${BRAND_EXISTS})
+               AND (? = 0 OR ? IS NULL OR main <> '${BRAND_PATH}')
              RETURNING ${ARTIFACT_COLUMNS}`,
           )
-          .bind(token, title, now, input.by, input.id, input.basedOn, keys, now, input.files.length),
+          .bind(
+            token,
+            title,
+            now,
+            input.by,
+            hasBrand,
+            nextBrand,
+            input.id,
+            input.basedOn,
+            keys,
+            now,
+            input.files.length,
+            hasBrand,
+            nextBrand,
+            nextBrand,
+            hasBrand,
+            nextBrand,
+          ),
         ...landFiles(input.id, token, input.files, input.remove, now),
       ]),
     );
@@ -276,8 +344,8 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
       db.batch<Artifact>([
         db
           .prepare(
-            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by)
-             SELECT ?, coalesce(?, substr('Copy of ' || title, 1, ${LONGEST_TITLE})), main, 1, ?, ?, ?, ?, ?
+            `INSERT INTO artifacts (id, title, main, save, save_token, created_at, created_by, updated_at, updated_by, brand_id)
+             SELECT ?, coalesce(?, substr('Copy of ' || title, 1, ${LONGEST_TITLE})), main, 1, ?, ?, ?, ?, ?, brand_id
              FROM artifacts WHERE id = ?
              RETURNING ${ARTIFACT_COLUMNS}`,
           )
@@ -320,6 +388,24 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
         .first<Artifact>(),
     );
     return changed ?? (yield* new ArtifactNotFound({ id }));
+  });
+
+  const setBrand = Effect.fn("ArtifactStore.setBrand")(function* (id: string, brandId: string | null, by: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const changed = yield* attempt(() =>
+      db
+        .prepare(
+          `UPDATE artifacts
+           SET brand_id = ?, save = save + 1, save_token = ?, updated_at = ?, updated_by = ?
+           WHERE id = ? AND (? IS NULL OR (main <> '${BRAND_PATH}' AND EXISTS (SELECT 1 FROM artifacts WHERE id = ? AND main = '${BRAND_PATH}')))
+           RETURNING ${ARTIFACT_COLUMNS}`,
+        )
+        .bind(brandId, crypto.randomUUID(), now, by, id, brandId, brandId)
+        .first<Artifact>(),
+    );
+    if (changed !== null) return changed;
+    const existing = yield* get(id);
+    return yield* new InvalidSave({ message: existing.main === BRAND_PATH ? NO_BRAND_ON_BRAND : UNKNOWN_BRAND });
   });
 
   const dataChanged = Effect.fn("ArtifactStore.dataChanged")(function* (id: string, by?: string) {
@@ -410,14 +496,21 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     const file = yield* attempt(() =>
       db
         .prepare(
-          `SELECT files.blob_key AS key, artifacts.save, artifacts.main FROM files JOIN artifacts ON artifacts.id = files.artifact_id
+          `SELECT files.blob_key AS key, artifacts.save, artifacts.main, artifacts.brand_id AS brandId
+           FROM files JOIN artifacts ON artifacts.id = files.artifact_id
            WHERE files.artifact_id = ? AND files.path = ? AND files.blob_key IS NOT NULL`,
         )
         .bind(id, path)
-        .first<{ key: string; save: number; main: MainFile }>(),
+        .first<{ key: string; save: number; main: MainFile; brandId: string | null }>(),
     );
     if (file === null) return yield* new FileNotFound({ id, path });
-    return { path, save: file.save, main: file.main, object: yield* bytesAt(file.key, `${id}/${path}`) };
+    return {
+      path,
+      save: file.save,
+      main: file.main,
+      brandId: file.brandId,
+      object: yield* bytesAt(file.key, `${id}/${path}`),
+    };
   });
 
   const remove = Effect.fn("ArtifactStore.remove")(function* (id: string) {
@@ -440,6 +533,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
             `INSERT OR IGNORE INTO databases_to_erase SELECT id FROM artifacts WHERE id = ? AND main = '${RESEARCH_PATH}'`,
           )
           .bind(id),
+        db.prepare("UPDATE artifacts SET brand_id = NULL WHERE brand_id = ?").bind(id),
         db.prepare("DELETE FROM research_files WHERE artifact_id = ?").bind(id),
         db.prepare("DELETE FROM files WHERE artifact_id = ?").bind(id),
         db.prepare("INSERT OR IGNORE INTO deleted_artifacts SELECT id FROM artifacts WHERE id = ?").bind(id),
@@ -456,6 +550,7 @@ const make = (db: D1Database, bucket: FileBucket): ArtifactStore["Service"] => {
     copy,
     setPublic,
     setPinned,
+    setBrand,
     dataChanged,
     findPublic,
     get,

@@ -1,11 +1,14 @@
 import { Clock, Context, Effect, Layer } from "effect";
-import { ENTRY_PATH } from "../artifacts/main-file.ts";
-import { type Artifact, DATA_FOLDER } from "../artifacts/model.ts";
+import { BRAND_PATH, ENTRY_PATH } from "../artifacts/main-file.ts";
+import { type Artifact, BRAND_FOLDER, DATA_FOLDER } from "../artifacts/model.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
 import { textsIn } from "../artifacts/text.ts";
 import { BRIDGE_PATH } from "../bridge/path.ts";
 import { FRAME_SANDBOX } from "../frame.ts";
+import { brandLook } from "../kinds/brand/kind.ts";
+import { BRAND_STYLE_PATH } from "../kinds/brand/style.ts";
 import { KINDS } from "../kinds/index.ts";
+import { escapeHtml } from "../kinds/kind.ts";
 import { BIGGEST_FILE } from "../limits.ts";
 import { OUTSIDE } from "../outside.ts";
 import { type FoundFile, ResearchFiles } from "../research/store.ts";
@@ -37,6 +40,9 @@ const HTML = TYPES["html"];
 
 const scriptAt = (path: string) => `<script src="${path}"></script>`;
 const scriptLater = (path: string) => `<script defer src="${path}"></script>`;
+const brandStyleAt = (href: string) => `<link rel="stylesheet" data-artifax-brand href="${href}">`;
+const brandFontsAt = (href: string) =>
+  `<link rel="stylesheet" data-artifax-brand-fonts href="${escapeHtml(href)}" media="print" onload="this.media='all'">`;
 
 const BEFORE_FIRST_ELEMENT = /^(?:\s|<!--[^]*?-->|<(?!!--)[!?/][^>]*>)*/;
 const LONGEST_START = 64 * 1024;
@@ -154,7 +160,7 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
       const publicId = yield* store.findPublic(proof).pipe(Effect.orDie);
       if (publicId === undefined) return plain(404, "This link doesn't work. It may have been turned off.");
       if (segments.length === 0) return Response.redirect(`${origin}${pathname}/`, 302);
-      return yield* respondWith(request, publicId, segments, "anyone");
+      return yield* respondWith(request, publicId, segments, "anyone", `/${PUBLIC}/${proof}`);
     }
     if (!(yield* isGranted(allows, proof))) return plain(403, "This link has expired. Get a new one.");
     if (allows === UPLOADS) return yield* receive(request);
@@ -165,7 +171,71 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
       const [from = "", version = ""] = allows.slice(DOWNLOADS_FROM.length).split(".");
       return yield* research.download(request, from, path, version);
     }
-    return yield* respondWith(request, allows, segments, "team");
+    return yield* respondWith(request, allows, segments, "team", `/${allows}/${proof}`);
+  });
+
+  const brandFor = (brandId: string | null) =>
+    brandId === null
+      ? Effect.succeed(undefined)
+      : store
+          .read(brandId, () => [BRAND_PATH])
+          .pipe(
+            Effect.map(({ artifact, files }) => ({
+              save: artifact.save,
+              ...brandLook(textsIn(files).get(BRAND_PATH)),
+            })),
+            Effect.catchTag("ArtifactNotFound", () => Effect.succeed(undefined)),
+            Effect.orDie,
+          );
+
+  const respondBrand = Effect.fnUntraced(function* (request: Request, brandId: string, brandPath: string) {
+    if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Only GET is supported");
+    const kit = yield* brandFor(brandId);
+    if (kit === undefined) return plain(404, "That brand kit was deleted.");
+    if (brandPath === BRAND_STYLE_PATH) {
+      const type = typeOf(brandPath);
+      const tag = `"brand-${brandId}-made-${kit.save}"`;
+      const headers = new Headers({
+        "access-control-allow-origin": "*",
+        "cache-control": cachedAs("private, no-cache", type),
+        "content-security-policy": policy(options.appOrigin),
+        "content-type": type,
+        "etag": tag,
+        "referrer-policy": "no-referrer",
+        "x-robots-tag": "noindex",
+        "x-content-type-options": "nosniff",
+      });
+      if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers });
+      if (request.method === "HEAD") return new Response(null, { headers });
+      return new Response(kit.style, { headers });
+    }
+    if (!kit.assets.has(brandPath)) return plain(404, "That file isn't part of the brand's look.");
+    return yield* open(brandId, brandPath).pipe(
+      Effect.flatMap(({ etag, body }) => {
+        const type = typeOf(brandPath);
+        const tag = `"brand-${brandId}-${etag.replaceAll('"', "")}"`;
+        const headers = new Headers({
+          "access-control-allow-origin": "*",
+          "cache-control": cachedAs("private, no-cache", type),
+          "content-security-policy": policy(options.appOrigin),
+          "content-type": type,
+          "etag": tag,
+          "referrer-policy": "no-referrer",
+          "x-robots-tag": "noindex",
+          "x-content-type-options": "nosniff",
+        });
+        if (request.headers.get("if-none-match") === tag) {
+          return Effect.succeed(new Response(null, { status: 304, headers }));
+        }
+        if (request.method === "HEAD") return Effect.succeed(new Response(null, { headers }));
+        return body.pipe(Effect.map((made) => new Response(made, { headers })));
+      }),
+      Effect.catchTags({
+        ArtifactNotFound: () => Effect.succeed(plain(404, "That brand kit was deleted.")),
+        FileNotFound: ({ message }) => Effect.succeed(plain(404, message)),
+      }),
+      Effect.orDie,
+    );
   });
 
   const respondWith = Effect.fnUntraced(function* (
@@ -173,11 +243,22 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     artifactId: string,
     segments: ReadonlyArray<string>,
     reader: Reader,
+    basePath: string,
   ) {
     const asked = decoded(segments);
     if (asked === undefined) return plain(400, "The address is malformed");
     if (asked.startsWith(`${DATA_FOLDER}/`)) {
       return yield* research.respond(request, artifactId, asked.slice(DATA_FOLDER.length + 1), reader);
+    }
+    if (asked.startsWith(`${BRAND_FOLDER}/`)) {
+      const artifact = yield* store.get(artifactId).pipe(
+        Effect.catchTag("ArtifactNotFound", () => Effect.succeed(undefined)),
+        Effect.orDie,
+      );
+      if (artifact === undefined) return plain(404, `There is no artifact ${artifactId}. It may have been deleted.`);
+      if (artifact.brandId !== null) {
+        return yield* respondBrand(request, artifact.brandId, asked.slice(BRAND_FOLDER.length + 1));
+      }
     }
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Only GET is supported");
     const path = asked || ENTRY_PATH;
@@ -187,40 +268,48 @@ const make = Effect.fnUntraced(function* (options: ContentOptions) {
     }
 
     return yield* open(artifactId, path).pipe(
-      Effect.flatMap(({ etag, body, main }) => {
-        const { scriptInFramedPages: framed, editor, helper } = KINDS[main];
-        const isFramed = framed !== undefined && path !== ENTRY_PATH;
-        const type = typeOf(path);
-        const headers = new Headers({
-          "access-control-allow-origin": "*",
-          "cache-control": cachedAs("private, no-cache", type),
-          "content-security-policy": policy(isFramed ? undefined : options.appOrigin),
-          "content-type": type,
-          etag,
-          "referrer-policy": "no-referrer",
-          "x-robots-tag": "noindex",
-          "x-content-type-options": "nosniff",
-        });
-        if (request.headers.get("if-none-match") === etag) {
-          return Effect.succeed(new Response(null, { status: 304, headers }));
-        }
-        if (request.method === "HEAD") return Effect.succeed(new Response(null, { headers }));
-        const isEditable = editor !== undefined && path === ENTRY_PATH;
-        const scripts = [
-          ...(reader === "team" ? [scriptAt(BRIDGE_PATH)] : []),
-          ...(reader === "team" && isEditable ? [scriptLater(editor)] : []),
-          ...(isFramed ? [scriptAt(framed)] : []),
-          ...(helper !== undefined ? [scriptAt(helper)] : []),
-        ];
-        return body.pipe(
-          Effect.map((made) => new Response(made, { headers })),
-          Effect.flatMap((file) =>
-            type === HTML && scripts.length > 0
-              ? Effect.promise(() => withScripts(file, scripts))
-              : Effect.succeed(file),
-          ),
-        );
-      }),
+      Effect.flatMap(
+        Effect.fnUntraced(function* ({ etag, body, main, brandId }) {
+          const { scriptInFramedPages: framed, editor, helper } = KINDS[main];
+          const isFramed = framed !== undefined && path !== ENTRY_PATH;
+          const type = typeOf(path);
+          const brand = type === HTML ? yield* brandFor(brandId) : undefined;
+          const tag =
+            brandId !== null && brand !== undefined ? `"${etag.replaceAll('"', "")}-b-${brandId}-${brand.save}"` : etag;
+          const headers = new Headers({
+            "access-control-allow-origin": "*",
+            "cache-control": cachedAs("private, no-cache", type),
+            "content-security-policy": policy(isFramed ? undefined : options.appOrigin),
+            "content-type": type,
+            "etag": tag,
+            "referrer-policy": "no-referrer",
+            "x-robots-tag": "noindex",
+            "x-content-type-options": "nosniff",
+          });
+          if (request.headers.get("if-none-match") === tag) {
+            return new Response(null, { status: 304, headers });
+          }
+          if (request.method === "HEAD") return new Response(null, { headers });
+          const isEditable = editor !== undefined && path === ENTRY_PATH;
+          const additions = [
+            ...(reader === "team" ? [scriptAt(BRIDGE_PATH)] : []),
+            ...(brandId !== null && brand !== undefined
+              ? [
+                  brandStyleAt(`${basePath}/${BRAND_FOLDER}/${BRAND_STYLE_PATH}?v=${brand.save}`),
+                  ...(brand.fonts !== null ? [brandFontsAt(brand.fonts)] : []),
+                ]
+              : []),
+            ...(reader === "team" && isEditable ? [scriptLater(editor)] : []),
+            ...(isFramed ? [scriptAt(framed)] : []),
+            ...(helper !== undefined ? [scriptAt(helper)] : []),
+          ];
+          const made = yield* body;
+          const file = new Response(made, { headers });
+          return type === HTML && additions.length > 0
+            ? yield* Effect.promise(() => withScripts(file, additions))
+            : file;
+        }),
+      ),
       Effect.catchTags({
         ArtifactNotFound: ({ message }) => Effect.succeed(plain(404, message)),
         FileNotFound: ({ message }) => Effect.succeed(plain(404, message)),

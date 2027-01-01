@@ -15,14 +15,22 @@ const Name = Schema.String.check(
 const Weight = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }));
 const Lines = Schema.Array(Schema.String);
 
+const COLOR_ROLES = ["background", "text", "accent"] as const;
+export type ColorRole = (typeof COLOR_ROLES)[number];
+
+const FONT_ROLES = ["heading", "body"] as const;
+export type FontRole = (typeof FONT_ROLES)[number];
+
 const Color = Schema.Struct({
   name: Name,
   value: Schema.String.check(check(COLOR, "Write the color like #1d3b2e, rgb(29 59 46) or oklch(0.32 0.05 160)")),
+  role: Schema.optionalKey(Schema.Literals(COLOR_ROLES)),
   use: Schema.optionalKey(Schema.String),
 });
 
 const Font = Schema.Struct({
   name: Schema.String.check(check(FONT_NAME, "Write only the font's name, such as Archivo")),
+  role: Schema.optionalKey(Schema.Literals(FONT_ROLES)),
   use: Schema.optionalKey(Schema.String),
   fallback: Schema.optionalKey(Schema.Literals(["sans-serif", "serif", "monospace"])),
   weights: Schema.optionalKey(Schema.Array(Weight).check(Schema.isMinLength(1))),

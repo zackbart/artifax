@@ -51,13 +51,13 @@ export const eavesdrop = {
     about: "Gutter cleaning for old houses. Careful, on time and easy to book.",
     colors: [
       { name: "Forest", value: "#1d3b2e", use: "Backgrounds and headings" },
-      { name: "Paper", value: "#f7f4ec", use: "Page backgrounds" },
-      { name: "Copper", value: "#b5622d", use: "Buttons, one per screen" },
-      { name: "Ink", value: "rgb(29 43 36)", use: "Text" },
+      { name: "Paper", value: "#f7f4ec", role: "background", use: "Page backgrounds" },
+      { name: "Copper", value: "#b5622d", role: "accent", use: "Buttons, one per screen" },
+      { name: "Ink", value: "rgb(29 43 36)", role: "text", use: "Text" },
     ],
     fonts: [
-      { name: "Fraunces", use: "Headings", weights: [400, 700], fallback: "serif" },
-      { name: "Eave Sans", use: "Everything else", files: [{ file: "fonts/eave.woff2", weight: 400 }] },
+      { name: "Fraunces", role: "heading", use: "Headings", weights: [400, 700], fallback: "serif" },
+      { name: "Eave Sans", role: "body", use: "Everything else", files: [{ file: "fonts/eave.woff2", weight: 400 }] },
     ],
     logos: [
       { name: "On dark", file: "logos/light.svg", on: "Forest", use: "Headers and trucks" },
@@ -69,6 +69,23 @@ export const eavesdrop = {
   "fonts/eave.woff2": "not really a font",
   "logos/light.svg": logo("#f7f4ec"),
   "logos/dark.svg": logo("#1d3b2e"),
+};
+
+export const harbor = {
+  "brand.json": JSON.stringify({
+    about: "Night-mode coastal studio.",
+    colors: [
+      { name: "Midnight", value: "#122230", role: "background", use: "Page backgrounds" },
+      { name: "Fog", value: "#edf2f7", role: "text", use: "Main text" },
+      { name: "Signal", value: "#e07a3f", role: "accent", use: "Links and highlights" },
+    ],
+    fonts: [
+      { name: "Georgia", role: "heading", use: "Headings", fallback: "serif" },
+      { name: "Verdana", role: "body", use: "Body copy", fallback: "sans-serif" },
+    ],
+    logos: [{ name: "Main", file: "logos/dark.svg", on: "Midnight", use: "Headers" }],
+  }),
+  "logos/dark.svg": logo("#edf2f7"),
 };
 
 const home = (color: string, heading: string) => `<!doctype html>

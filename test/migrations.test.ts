@@ -28,7 +28,7 @@ test("artifacts made before search existed keep everything and are found without
 
   await applyD1Migrations(db, env.MIGRATIONS);
   const after = await db.prepare("SELECT * FROM artifacts ORDER BY id").all();
-  expect(after.results).toEqual(before.results.map((row) => ({ ...row, pinned_at: null })));
+  expect(after.results).toEqual(before.results.map((row) => ({ ...row, pinned_at: null, brand_id: null })));
 
   const app = createApp({ ...options, db });
   const joe = agentFor({

@@ -11,6 +11,7 @@ export type MainFile = keyof typeof KIND_NAMES;
 
 export const MAIN_FILES = Object.keys(KIND_NAMES) as ReadonlyArray<MainFile>;
 export const ENTRY_PATH: MainFile = "index.html";
+export const BRAND_PATH: MainFile = "brand.json";
 export const DOC_PATH: MainFile = "doc.md";
 export const RESEARCH_PATH: MainFile = "research.json";
 

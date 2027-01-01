@@ -20,7 +20,7 @@ This is early. It runs on your Cloudflare account, or on your own computer while
 - [x] Let agents look at pictures of what they made, and hear what's broken or cut off
 - [x] Comment on any part of a page, and ask an agent to handle the comments
 - [x] Make slides, present them full screen and save them as a PDF
-- [x] Keep a brand kit: colors, fonts, logos and rules that agents bring into new work
+- [x] Keep a brand kit: colors, fonts, logos and rules that link live into pages, docs, slides, design boards and research pages
 - [x] Compare designs side by side on a board, at any screen size
 - [x] Write docs together with agents, saved as plain Markdown
 - [x] Keep research: tables of data and any files, which agents fill and search, with a page of its own when you want one

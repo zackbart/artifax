@@ -4,6 +4,7 @@ import { MAIN_FILES } from "./main-file.ts";
 export const MAX_FILES_PER_SAVE = 200;
 
 export const DATA_FOLDER = "_research";
+export const BRAND_FOLDER = "_brand";
 
 const FORBIDDEN_IN_PATH = /[\p{Cc}\\?#%]/u;
 
@@ -12,12 +13,18 @@ const isFilePath = (path: string) =>
   !FORBIDDEN_IN_PATH.test(path) &&
   path.split("/").every((segment) => segment.trim() !== "" && segment !== "." && segment !== "..");
 
-export const FilePath = Schema.String.check(
+export const RemovedPath = Schema.String.check(
   Schema.makeFilter(
     (path: string) => isFilePath(path) || "Use a relative path such as css/site.css, without .., \\, ?, # or %",
   ),
   Schema.makeFilter(
     (path: string) => path.split("/")[0] !== DATA_FOLDER || `artifax uses ${DATA_FOLDER} itself. Use another folder.`,
+  ),
+);
+
+export const FilePath = RemovedPath.check(
+  Schema.makeFilter(
+    (path: string) => path.split("/")[0] !== BRAND_FOLDER || `artifax uses ${BRAND_FOLDER} itself. Use another folder.`,
   ),
 );
 
@@ -54,6 +61,7 @@ export const Artifact = Schema.Struct({
   updatedBy: Schema.String,
   publicKey: Schema.NullOr(Schema.String),
   pinnedAt: Schema.NullOr(Schema.Int),
+  brandId: Schema.NullOr(Schema.String),
 });
 export type Artifact = typeof Artifact.Type;
 
@@ -117,7 +125,7 @@ export class SaveConflict extends Schema.TaggedError<SaveConflict>()("SaveConfli
       return `Nothing was saved. This artifact is on save ${this.current}, so there is no save ${this.basedOn}. Read it again and use the save number you get.`;
     }
     const changes = this.changed.map(({ path, removed }) => (removed ? `${path} (removed)` : path)).join(", ");
-    return `Nothing was saved. You worked from save ${this.basedOn}, but this artifact is on save ${this.current}. Changed since: ${changes || "only the title"}. Read it again, keep those changes, then update with basedOn ${this.current}.`;
+    return `Nothing was saved. You worked from save ${this.basedOn}, but this artifact is on save ${this.current}. Changed since: ${changes || "the title or brand kit"}. Read it again, keep those changes, then update with basedOn ${this.current}.`;
   }
 }
 

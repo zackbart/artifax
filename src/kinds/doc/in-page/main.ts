@@ -236,11 +236,49 @@ const start = async (place: HTMLElement, heading: HTMLElement, isNew: boolean) =
   };
 };
 
+const syncStylesheet = (attribute: string, href: string | null, nonBlocking = false) => {
+  const existing = document.querySelector<HTMLLinkElement>(`link[${attribute}]`);
+  if (href === null) {
+    existing?.remove();
+    return;
+  }
+  const wanted = new URL(href, window.location.href).href;
+  if (existing !== null) {
+    if (existing.href !== wanted) existing.href = wanted;
+    return;
+  }
+  const link = element("link", { rel: "stylesheet", href: wanted });
+  link.setAttribute(attribute, "");
+  if (nonBlocking) {
+    link.media = "print";
+    link.addEventListener("load", () => {
+      link.media = "all";
+    });
+  }
+  document.head.prepend(link);
+};
+
+const refreshBrandImages = (place: HTMLElement, address: string, version: string) => {
+  for (const picture of place.querySelectorAll<HTMLImageElement>("img")) {
+    const raw = picture.dataset["artifaxBrandSrc"] ?? picture.getAttribute("src") ?? "";
+    const path = raw.split("?")[0] ?? "";
+    if (!path.startsWith("_brand/")) continue;
+    picture.dataset["artifaxBrandSrc"] = path;
+    const wanted = new URL(version === "" ? path : `${path}?v=${encodeURIComponent(version)}`, address).href;
+    if (picture.src !== wanted) picture.src = wanted;
+  }
+};
+
 let hear: ReturnType<typeof start> | undefined;
 
 window.addEventListener("message", ({ source, data }: MessageEvent<ToPage>) => {
   if (source !== window.parent || page === null || title === null) return;
   if (data.artifax === "print") window.print();
+  if (data.artifax === "docBrand") {
+    syncStylesheet("data-artifax-brand", data.href);
+    syncStylesheet("data-artifax-brand-fonts", data.fonts, true);
+    refreshBrandImages(page, data.address, data.version);
+  }
   if (data.artifax === "editDoc") hear ??= start(page, title, data.isNew);
   void hear?.then((tell) => tell(data));
 });

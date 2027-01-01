@@ -4,6 +4,7 @@ import { Viewer } from "../api.ts";
 import {
   type Artifact,
   ArtifactNotFound,
+  BRAND_FOLDER,
   Busy,
   EditRefused,
   FileNotFound,
@@ -13,10 +14,10 @@ import {
   SaveConflict,
   UploadExpired,
 } from "../artifacts/model.ts";
-import { ENTRY_PATH, KIND_NAMES, MAIN_FILES, RESEARCH_PATH } from "../artifacts/main-file.ts";
+import { BRAND_PATH, ENTRY_PATH, KIND_NAMES, MAIN_FILES, RESEARCH_PATH } from "../artifacts/main-file.ts";
 import { checkChange, checkNew } from "../artifacts/checks.ts";
 import { ArtifactStore } from "../artifacts/store.ts";
-import { textIn, textPart } from "../artifacts/text.ts";
+import { textIn, textPart, textsIn } from "../artifacts/text.ts";
 import { writerName } from "../author.ts";
 import { InvalidComment, type Thread, ThreadNotFound } from "../comments/model.ts";
 import { CommentStore } from "../comments/store.ts";
@@ -29,6 +30,8 @@ import { Research } from "./research.ts";
 import { keptType, UP_TO } from "./research-pages.ts";
 import { Search } from "./search.ts";
 import { authorLabel, summaryIn, withExcerpt } from "./summary.ts";
+import { brandLook } from "../kinds/brand/kind.ts";
+import { BRAND_STYLE_PATH } from "../kinds/brand/style.ts";
 import { GUIDES, KINDS } from "../kinds/index.ts";
 import { isHtml } from "../kinds/kind.ts";
 import { BIGGEST_FILE, MOST_FOUND } from "../limits.ts";
@@ -42,7 +45,7 @@ const EVERY_KIND = MAIN_FILES.map((path) => `${path} for ${KIND_NAMES[path]}`).j
 
 const INSTRUCTIONS = `artifax keeps web pages, docs, slides and research for a team. An artifact is a folder of files at a link that never changes. Its main file says what it is: ${EVERY_KIND}. Everyone on the team can open and change every artifact. Nobody outside can open one unless it has a publicLink, which only a person can turn on or off, in artifax. People outside see each change to it right away.
 
-A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with search_artifacts, read brand.json and brand.css, which artifax makes from it, and follow them. Copy brand.css, its font files and the logos you need into the new artifact, at the same paths, and use the names in brand.css instead of writing the values again. Later changes to the kit don't reach what was already made.
+A brand kit holds a brand's colors, fonts, logos and voice. When someone names a brand, look for its kit with search_artifacts, read brand.json and brand.css, and pass its id as brandId on create_artifact or update_artifact instead of copying its files. artifax loads ${BRAND_FOLDER}/${BRAND_STYLE_PATH} automatically into every HTML page, slide, design board and doc using that brand kit, and serves the kit's fonts and logos live under ${BRAND_FOLDER}/ (such as ${BRAND_FOLDER}/logos/main.svg). Use the role variables (--brand-background, --brand-text, --brand-accent, --brand-font-heading, --brand-font-body) for main colors and typography, and named variables from brand.css for extra details, so switching brand kits re-skins cleanly and changes to the brand kit show up live everywhere.
 
 After creating or updating one, fix anything listed in problems, look at it with look_at_artifact if its looks changed, then give the person its link.`;
 
@@ -80,6 +83,9 @@ const Summary = Schema.Struct({
   updatedBy: Schema.String,
   updatedAt: Schema.String,
   pinned: Schema.Boolean.annotate({ description: "Pinned ones show first for the whole team" }),
+  brandId: Schema.optionalKey(Id).annotate({
+    description: "The brand kit this artifact uses. Its colors, fonts and logos stay live-synced.",
+  }),
   publicLink: Schema.optionalKey(Schema.String).annotate({
     description: "Anyone with this link can see the artifact, including people outside the team",
   }),
@@ -162,7 +168,14 @@ const ReadArtifact = Tool.make("read_artifact", {
 
 const CreateArtifact = Tool.make("create_artifact", {
   description: `Save something new and get a permanent link. To change an existing one, use update_artifact so its link stays the same. To reuse one for something new, use copy_artifact. Send exactly one main file: ${EVERY_KIND}.\n\n${FILES}\n\n${GUIDES}`,
-  parameters: Schema.Struct({ title: Schema.String, files: Schema.Array(IncomingFile) }),
+  parameters: Schema.Struct({
+    title: Schema.String,
+    files: Schema.Array(IncomingFile),
+    brandId: Schema.optionalKey(Id).annotate({
+      description:
+        "Optional id of a brand kit to attach. Its stylesheet, fonts and logos stay live-synced under _brand/.",
+    }),
+  }),
   success: Saved,
   failure: Schema.Union([InvalidSave, UploadExpired, ArtifactNotFound]),
   dependencies: [Viewer],
@@ -187,6 +200,9 @@ const UpdateArtifact = Tool.make("update_artifact", {
     id: Id,
     basedOn: Schema.Int.annotate({ description: "The save number you last read, created or updated" }),
     title: Schema.optionalKey(Schema.String),
+    brandId: Schema.optionalKey(Schema.NullOr(Id)).annotate({
+      description: "Id of a brand kit to attach, or null to detach the current one",
+    }),
     files: Schema.optionalKey(Schema.Array(IncomingFile)),
     remove: Schema.optionalKey(Schema.Array(Path)).annotate({ description: "Files to remove" }),
   }),
@@ -542,6 +558,7 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
         save: artifact.save,
         createdAt: new Date(artifact.createdAt).toISOString(),
         updatedBy: authorLabel(artifact.updatedBy),
+        ...(artifact.brandId !== null && { brandId: artifact.brandId }),
         ...withPublicLink(content.publicLink(artifact)),
       });
 
@@ -588,10 +605,30 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           { concurrency: 6 },
         );
 
+      const brandFilesFor = (brandId: string | null) =>
+        brandId === null
+          ? Effect.succeed<ReadonlySet<string> | undefined>(undefined)
+          : store
+              .read(brandId, () => [BRAND_PATH])
+              .pipe(
+                Effect.map(({ artifact: kit, files }) => {
+                  const { assets } = brandLook(textsIn(files).get(BRAND_PATH));
+                  const saved = new Set(kit.files.map(({ path }) => path));
+                  return new Set([
+                    `${BRAND_FOLDER}/${BRAND_STYLE_PATH}`,
+                    ...[...assets].filter((path) => saved.has(path)).map((path) => `${BRAND_FOLDER}/${path}`),
+                  ]);
+                }),
+                Effect.catchTag("ArtifactNotFound", () => Effect.succeed(undefined)),
+              );
+
       const checked = Effect.fnUntraced(
         function* (artifact: Artifact, changed: ReadonlyArray<{ readonly path: string }>) {
           const { kind, ...opened } = yield* openAll(artifact.id, changed.map(({ path }) => path).filter(isHtml));
-          const problems = yield* Effect.promise(() => kind.problems(opened));
+          const brandFiles = yield* brandFilesFor(artifact.brandId);
+          const problems = yield* Effect.promise(() =>
+            kind.problems(brandFiles === undefined ? opened : { ...opened, brandFiles }),
+          );
           if (artifact.main !== RESEARCH_PATH) return problems;
           return [...problems, ...(yield* research.sharing(artifact.id)).problems];
         },
@@ -652,10 +689,10 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           Effect.catchTag("StorageFailure", Effect.die),
         ),
         create_artifact: Effect.fnUntraced(
-          function* ({ title, files }) {
+          function* ({ title, files, brandId }) {
             const { author } = yield* Viewer;
             yield* checkNew({ title, files });
-            const artifact = yield* store.create({ title, files: yield* receive(files), by: author });
+            const artifact = yield* store.create({ title, brandId, files: yield* receive(files), by: author });
             return yield* saved(artifact, files);
           },
           Effect.catchTag("StorageFailure", Effect.die),
@@ -668,11 +705,11 @@ const handlers = ({ appOrigin, browser }: AgentLayerOptions) =>
           Effect.catchTag("StorageFailure", Effect.die),
         ),
         update_artifact: Effect.fnUntraced(
-          function* ({ id, basedOn, title, files = [], remove = [] }) {
+          function* ({ id, basedOn, title, brandId, files = [], remove = [] }) {
             const { author } = yield* Viewer;
-            yield* checkChange({ title, files, remove });
+            yield* checkChange({ title, brandId, files, remove });
             const received = yield* receive(files);
-            const artifact = yield* store.save({ id, basedOn, title, files: received, remove, by: author });
+            const artifact = yield* store.save({ id, basedOn, title, brandId, files: received, remove, by: author });
             return yield* saved(artifact, files);
           },
           Effect.catchTag("StorageFailure", Effect.die),

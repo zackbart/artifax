@@ -1,6 +1,6 @@
 import { ENTRY_PATH, RESEARCH_PATH } from "../../artifacts/main-file.ts";
 import { DATA_FOLDER } from "../../artifacts/model.ts";
-import { isHtml, type Kind, pathsOf } from "../kind.ts";
+import { isHtml, type Kind, savedIn } from "../kind.ts";
 import { page } from "../page.ts";
 import { problemsIn } from "../problems.ts";
 import { EXAMPLE, PUBLIC_PATH } from "./public.ts";
@@ -27,7 +27,7 @@ Only a person can turn on a public link, and it needs ${ENTRY_PATH}. People outs
   view: page.view,
   words: page.words,
   problems: async (opened) => {
-    const saved = new Set(pathsOf(opened));
+    const saved = savedIn(opened);
     const isStored = (path: string) => path.startsWith(`${DATA_FOLDER}/`);
     const pages = [...opened.texts].filter(([path]) => isHtml(path));
     const found = pages.map(([path, html]) =>
